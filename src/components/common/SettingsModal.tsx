@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import {
   Bill,
   Expense,
+  PaymentRecord,
   Product,
   ShopSettings,
   StockMovement,
@@ -33,6 +34,7 @@ interface SettingsModalProps {
   purchases?: SupplierPurchase[];
   expenses?: Expense[];
   movements?: StockMovement[];
+  collections?: PaymentRecord[];
   isOpen: boolean;
   onClose: () => void;
   onSave: (newSettings: ShopSettings) => void;
@@ -50,6 +52,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   purchases = [],
   expenses = [],
   movements = [],
+  collections = [],
   isOpen,
   onClose,
   onSave,
@@ -97,6 +100,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           purchases,
           expenses,
           movements,
+          collections,
         },
         backupType
       );

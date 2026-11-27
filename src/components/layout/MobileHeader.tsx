@@ -14,6 +14,7 @@ interface MobileHeaderProps {
   isDesktopFrame: boolean;
   onToggleDesktopFrame: () => void;
   onOpenSettings: () => void;
+  isHidden?: boolean;
 }
 
 export const MobileHeader: React.FC<MobileHeaderProps> = ({
@@ -27,9 +28,16 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
   isDesktopFrame,
   onToggleDesktopFrame,
   onOpenSettings,
+  isHidden = false,
 }) => {
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800/80 px-3.5 py-2.5 transition-colors">
+    <header
+      className={`sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800/80 px-3.5 py-2.5 will-change-transform transition-all duration-300 ease-out ${
+        isHidden
+          ? '-translate-y-full opacity-0 pointer-events-none'
+          : 'translate-y-0 opacity-100'
+      }`}
+    >
       <div className="flex items-center justify-between gap-2">
         {/* Left: App Logo + Shop Branding (Tap to open shop settings) */}
         <div

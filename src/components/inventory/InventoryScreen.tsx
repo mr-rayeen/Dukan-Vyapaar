@@ -13,8 +13,12 @@ import {
   FolderPlus,
   Tag,
   X,
-  CheckCircle2,
+  ArrowUpDown,
+  ArrowUpNarrowWide,
+  ArrowDownAZ,
 } from 'lucide-react';
+
+type InventorySortOption = 'default' | 'stock_asc' | 'name_asc';
 
 interface InventoryScreenProps {
   products: Product[];
@@ -51,6 +55,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [filterLowStockOnly, setFilterLowStockOnly] = useState<boolean>(false);
+  const [sortBy, setSortBy] = useState<InventorySortOption>('default');
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
 
   // Multi-select state (triggered by holding/long-pressing an item or tapping Select button)
@@ -79,7 +84,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   }, [categories]);
 
   const filteredProducts = useMemo(() => {
-    let list = products;
+    let list = [...products];
     if (filterLowStockOnly) {
       list = list.filter((p) => isLowStock(p.totalPieces, p.lowStockThresholdPieces));
     }
@@ -96,8 +101,17 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
           (p.barcode && p.barcode.includes(q))
       );
     }
+
+    if (sortBy === 'stock_asc') {
+      list.sort((a, b) => a.totalPieces - b.totalPieces);
+    } else if (sortBy === 'name_asc') {
+      list.sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })
+      );
+    }
+
     return list;
-  }, [products, filterLowStockOnly, selectedCategory, searchQuery]);
+  }, [products, filterLowStockOnly, selectedCategory, searchQuery, sortBy]);
 
   // Overall totals
   let totalGodownBoxes = 0;
@@ -311,6 +325,57 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               {cat}
             </button>
           ))}
+        </div>
+
+        {/* Sort By Controls: Stock Level (Low-to-High) & Product Name (A-Z) */}
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wide flex items-center gap-1 shrink-0">
+            <ArrowUpDown className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+            <span>{lang === 'hi' ? 'क्रमबद्ध करें (Sort By):' : 'Sort By:'}</span>
+          </span>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSortBy((prev) => (prev === 'stock_asc' ? 'default' : 'stock_asc'))}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition active:scale-95 ${
+                sortBy === 'stock_asc'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <ArrowUpNarrowWide className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'hi' ? 'स्टॉक (कम → ज़्यादा)' : 'Stock Level (Low-to-High)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSortBy((prev) => (prev === 'name_asc' ? 'default' : 'name_asc'))}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 transition active:scale-95 ${
+                sortBy === 'name_asc'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <ArrowDownAZ className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'hi' ? 'नाम (A-Z)' : 'Product Name (A-Z)'}
+              </span>
+            </button>
+
+            {sortBy !== 'default' && (
+              <button
+                type="button"
+                onClick={() => setSortBy('default')}
+                className="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
+                title={lang === 'hi' ? 'सॉर्ट हटाएं' : 'Reset Sort'}
+              >
+                {lang === 'hi' ? 'रीसेट' : 'Reset'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

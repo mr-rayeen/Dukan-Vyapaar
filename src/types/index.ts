@@ -52,6 +52,8 @@ export interface PaymentRecord {
   amount: number;
   paymentMethod: 'cash' | 'upi';
   notes?: string;
+  isOldPayment?: boolean; // True when collected without an existing app bill (Old Khata / Purana Udhar)
+  oldBillRef?: string;    // Optional old bill number or diary reference
   date: string;
   createdAt: string;
 }

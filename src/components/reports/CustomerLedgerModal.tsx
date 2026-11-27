@@ -22,6 +22,7 @@ interface CustomerLedgerModalProps {
   customerName: string;
   customerPhone?: string;
   bills: Bill[];
+  collections?: PaymentRecord[];
   onOpenPartPayment: (bill: Bill | null, custName: string, custPhone?: string) => void;
   onViewBill?: (bill: Bill) => void;
   lang: 'hi' | 'en';
@@ -33,6 +34,7 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
   customerName,
   customerPhone,
   bills,
+  collections = [],
   onOpenPartPayment,
   onViewBill,
   lang,
@@ -46,11 +48,16 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
     .filter((b) => b.customerName.trim().toLowerCase() === customerName.trim().toLowerCase())
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
+  // Filter standalone/old payments belonging to this customer
+  const customerOldCollections = collections.filter(
+    (c) => c.customerName.trim().toLowerCase() === customerName.trim().toLowerCase()
+  );
+
   // Compute lifetime customer statistics
   const totalBilled = customerBills.reduce((acc, b) => acc + b.totalAmount, 0);
 
-  // Aggregate all payments received from this customer (either stored in bill.payments or inferred from paid bills)
-  const allPayments: PaymentRecord[] = [];
+  // Aggregate all payments received from this customer (either stored in bill.payments, standalone collections, or inferred from paid bills)
+  const allPayments: PaymentRecord[] = [...customerOldCollections];
   customerBills.forEach((b) => {
     if (b.payments && b.payments.length > 0) {
       allPayments.push(...b.payments);
@@ -122,7 +129,7 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
   });
 
   // Calculate total collected and pending udhar
-  let totalCollected = 0;
+  let totalCollected = customerOldCollections.reduce((acc, c) => acc + c.amount, 0);
   let totalPending = 0;
 
   customerBills.forEach((b) => {
@@ -449,17 +456,42 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                       {group.items.map((p, idx) => (
                         <div
                           key={p.id || idx}
-                          className="p-2.5 bg-slate-50/60 dark:bg-slate-800/60 flex items-center justify-between gap-2"
+                          className={`p-2.5 flex items-start justify-between gap-2 ${
+                            p.isOldPayment
+                              ? 'bg-purple-50/60 dark:bg-purple-950/25'
+                              : 'bg-slate-50/60 dark:bg-slate-800/60'
+                          }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                          <div className="flex items-start gap-2 min-w-0 flex-1">
+                            <div
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                                p.isOldPayment
+                                  ? 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300'
+                                  : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                              }`}
+                            >
                               <ArrowDownRight className="w-3.5 h-3.5" />
                             </div>
-                            <div className="min-w-0">
-                              <span className="font-bold text-xs text-slate-900 dark:text-white truncate block">
-                                {p.billNumber ? `Against ${p.billNumber}` : 'Account Credit / Part Payment'}
-                              </span>
-                              <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                  {p.isOldPayment
+                                    ? p.oldBillRef
+                                      ? `${lang === 'hi' ? 'पुराना खाता' : 'Old Ref'}: ${p.oldBillRef}`
+                                      : lang === 'hi'
+                                      ? 'पुराना पेमेंट (बिना बिल)'
+                                      : 'Old Payment (No Bill)'
+                                    : p.billNumber
+                                    ? `Against ${p.billNumber}`
+                                    : 'Account Credit / Part Payment'}
+                                </span>
+                                {p.isOldPayment && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-purple-600 text-white uppercase">
+                                    {lang === 'hi' ? 'पुराना पेमेंट' : 'Old Pay'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mt-0.5">
                                 <span className="font-bold">
                                   {new Date(p.createdAt || p.date).toLocaleTimeString('en-IN', {
                                     hour: '2-digit',
@@ -470,13 +502,23 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                                 <span className="uppercase font-extrabold text-[9px] px-1 rounded bg-slate-200 dark:bg-slate-700">
                                   {p.paymentMethod}
                                 </span>
-                                {p.notes && <span className="truncate">• {p.notes}</span>}
                               </div>
+                              {p.notes && (
+                                <div className="mt-1 px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                                  📝 {lang === 'hi' ? 'रिमार्क:' : 'Remark:'} {p.notes}
+                                </div>
+                              )}
                             </div>
                           </div>
 
                           <div className="text-right shrink-0">
-                            <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">
+                            <span
+                              className={`text-xs font-black ${
+                                p.isOldPayment
+                                  ? 'text-purple-700 dark:text-purple-300'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            >
                               +₹{p.amount.toLocaleString('en-IN')}
                             </span>
                           </div>

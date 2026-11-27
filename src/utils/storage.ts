@@ -1,4 +1,4 @@
-import { Bill, Expense, Product, ShopSettings, StockMovement, SupplierPurchase } from '../types';
+import { Bill, Expense, PaymentRecord, Product, ShopSettings, StockMovement, SupplierPurchase } from '../types';
 import { composePieces } from './stockLogic';
 
 const STORAGE_KEYS = {
@@ -8,7 +8,39 @@ const STORAGE_KEYS = {
   PURCHASES: 'dukaan_purchases_v1',
   SETTINGS: 'dukaan_settings_v1',
   EXPENSES: 'dukaan_expenses_v1',
+  COLLECTIONS: 'dukaan_collections_v1',
+  MANUAL_DEMO_FLAG: 'dukaan_manual_demo_loaded_v1',
 };
+
+const DEMO_PRODUCT_IDS = new Set([
+  'prod-1',
+  'prod-2',
+  'prod-3',
+  'prod-4',
+  'prod-5',
+  'prod-6',
+  'prod-7',
+  'prod-8',
+]);
+
+const DEMO_BILL_IDS = new Set([
+  'bill-1',
+  'bill-2',
+  'bill-3',
+  'bill-4',
+  'bill-5',
+  'bill-6',
+  'bill-7',
+  'bill-8',
+  'bill-9',
+  'bill-10',
+  'bill-11',
+  'bill-12',
+]);
+
+const DEMO_PURCHASE_IDS = new Set(['pur-demo-1', 'pur-demo-2']);
+
+const DEMO_EXPENSE_IDS = new Set(['exp-1', 'exp-2', 'exp-3', 'exp-4', 'exp-5', 'exp-6']);
 
 export const DEFAULT_SETTINGS: ShopSettings = {
   shopName: 'Shree Krishna Traders & Store',
@@ -485,12 +517,21 @@ export function getStoredProducts(): Product[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
-      return INITIAL_PRODUCTS;
+      return [];
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const isManualDemo = localStorage.getItem(STORAGE_KEYS.MANUAL_DEMO_FLAG) === 'true';
+    if (!isManualDemo) {
+      const cleaned = parsed.filter((p: Product) => p && !DEMO_PRODUCT_IDS.has(p.id));
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+    return parsed;
   } catch {
-    return INITIAL_PRODUCTS;
+    return [];
   }
 }
 
@@ -502,17 +543,41 @@ export function getStoredBills(): Bill[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.BILLS);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(INITIAL_BILLS));
-      return INITIAL_BILLS;
+      return [];
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const isManualDemo = localStorage.getItem(STORAGE_KEYS.MANUAL_DEMO_FLAG) === 'true';
+    if (!isManualDemo) {
+      const cleaned = parsed.filter((b: Bill) => b && !DEMO_BILL_IDS.has(b.id));
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+    return parsed;
   } catch {
-    return INITIAL_BILLS;
+    return [];
   }
 }
 
 export function saveStoredBills(bills: Bill[]): void {
   localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(bills));
+}
+
+export function getStoredCollections(): PaymentRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.COLLECTIONS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredCollections(collections: PaymentRecord[]): void {
+  localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(collections));
 }
 
 export function getStoredMovements(): StockMovement[] {
@@ -635,13 +700,21 @@ export function getStoredPurchases(): SupplierPurchase[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PURCHASES);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(INITIAL_PURCHASES));
-      return INITIAL_PURCHASES;
+      return [];
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_PURCHASES;
+    if (!Array.isArray(parsed)) return [];
+    const isManualDemo = localStorage.getItem(STORAGE_KEYS.MANUAL_DEMO_FLAG) === 'true';
+    if (!isManualDemo) {
+      const cleaned = parsed.filter((p: SupplierPurchase) => p && !DEMO_PURCHASE_IDS.has(p.id));
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+    return parsed;
   } catch {
-    return INITIAL_PURCHASES;
+    return [];
   }
 }
 
@@ -716,12 +789,21 @@ export function getStoredExpenses(): Expense[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.EXPENSES);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(INITIAL_EXPENSES));
-      return INITIAL_EXPENSES;
+      return [];
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const isManualDemo = localStorage.getItem(STORAGE_KEYS.MANUAL_DEMO_FLAG) === 'true';
+    if (!isManualDemo) {
+      const cleaned = parsed.filter((e: Expense) => e && !DEMO_EXPENSE_IDS.has(e.id));
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+    return parsed;
   } catch {
-    return INITIAL_EXPENSES;
+    return [];
   }
 }
 
@@ -730,9 +812,10 @@ export function saveStoredExpenses(expenses: Expense[]): void {
 }
 
 /**
- * Resets storage back to initial realistic demo data
+ * Resets storage back to initial realistic demo data (only when explicitly requested by user)
  */
 export function resetAppToDemoData(): void {
+  localStorage.setItem(STORAGE_KEYS.MANUAL_DEMO_FLAG, 'true');
   localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
   localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(INITIAL_BILLS));
   localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_SETTINGS));
@@ -752,6 +835,7 @@ export interface AppBackupPayload {
   purchases?: SupplierPurchase[];
   expenses?: Expense[];
   movements?: StockMovement[];
+  collections?: PaymentRecord[];
 }
 
 export function createBackupPayload(
@@ -762,6 +846,7 @@ export function createBackupPayload(
     purchases: SupplierPurchase[];
     expenses: Expense[];
     movements: StockMovement[];
+    collections?: PaymentRecord[];
   },
   backupType: 'full' | 'bills_only' = 'full'
 ): AppBackupPayload {
@@ -773,6 +858,7 @@ export function createBackupPayload(
       exportedAt: new Date().toISOString(),
       bills: data.bills || [],
       purchases: data.purchases || [],
+      collections: data.collections || [],
     };
   }
 
@@ -787,6 +873,7 @@ export function createBackupPayload(
     purchases: data.purchases || [],
     expenses: data.expenses || [],
     movements: data.movements || [],
+    collections: data.collections || [],
   };
 }
 
@@ -811,10 +898,18 @@ export function parseAndValidateBackupJson(rawText: string): AppBackupPayload {
   const hasPurchases = Array.isArray(parsed.purchases);
   const hasExpenses = Array.isArray(parsed.expenses);
   const hasMovements = Array.isArray(parsed.movements);
+  const hasCollections = Array.isArray(parsed.collections);
 
-  if (!hasProducts && !hasBills && !hasPurchases && !hasExpenses && !hasMovements) {
+  if (
+    !hasProducts &&
+    !hasBills &&
+    !hasPurchases &&
+    !hasExpenses &&
+    !hasMovements &&
+    !hasCollections
+  ) {
     throw new Error(
-      'This JSON file does not contain any Dukan Vyapaar data (products, bills, purchases, expenses, or movements).'
+      'This JSON file does not contain any Dukan Vyapaar data (products, bills, purchases, expenses, or collections).'
     );
   }
 
@@ -835,6 +930,7 @@ export function parseAndValidateBackupJson(rawText: string): AppBackupPayload {
     purchases: hasPurchases ? parsed.purchases : undefined,
     expenses: hasExpenses ? parsed.expenses : undefined,
     movements: hasMovements ? parsed.movements : undefined,
+    collections: hasCollections ? parsed.collections : undefined,
   };
 }
 

@@ -27,6 +27,7 @@ interface DashboardScreenProps {
   bills: Bill[];
   settings: ShopSettings;
   expenses?: Expense[];
+  collections?: PaymentRecord[];
   onOpenExpenseModal?: () => void;
   lang: 'hi' | 'en';
   onNavigate: (
@@ -42,6 +43,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   bills,
   settings,
   expenses = [],
+  collections = [],
   onOpenExpenseModal,
   lang,
   onNavigate,
@@ -54,7 +56,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const todaySales = todayBills.reduce((acc, b) => acc + b.totalAmount, 0);
 
-  // Today's Part Payments & Customer Collections received from credit/udhar customers
+  // Today's Part Payments & Customer Collections received from credit/udhar customers + Old Payments without bills
   const todayPaymentsList: PaymentRecord[] = [];
   bills.forEach((b) => {
     if (b.payments && b.payments.length > 0) {
@@ -63,6 +65,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           todayPaymentsList.push(p);
         }
       });
+    }
+  });
+  collections.forEach((c) => {
+    if (new Date(c.date || c.createdAt).toDateString() === todayStr) {
+      todayPaymentsList.push(c);
     }
   });
   todayPaymentsList.sort(
@@ -441,7 +448,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   className="bg-white dark:bg-slate-900 border border-teal-100 dark:border-teal-900/40 rounded-xl p-3 shadow-2xs flex items-center justify-between hover:border-teal-400 cursor-pointer transition active:scale-99"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
                         {payment.customerName || 'Customer'}
                       </span>
@@ -454,11 +461,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       >
                         {payment.paymentMethod}
                       </span>
-                      {payment.billNumber && (
+                      {payment.isOldPayment ? (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-purple-600 text-white">
+                          {lang === 'hi' ? 'पुराना पेमेंट' : 'Old Pay'}
+                        </span>
+                      ) : payment.billNumber ? (
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                           Bill #{payment.billNumber}
                         </span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
                       <span>
@@ -467,10 +478,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                           minute: '2-digit',
                         })}
                       </span>
+                      {payment.oldBillRef && (
+                        <>
+                          <span>•</span>
+                          <span className="text-purple-700 dark:text-purple-300 font-bold">
+                            {payment.oldBillRef}
+                          </span>
+                        </>
+                      )}
                       {payment.notes && (
                         <>
                           <span>•</span>
-                          <span className="truncate max-w-[140px] italic">"{payment.notes}"</span>
+                          <span className="truncate max-w-[150px] font-semibold text-slate-700 dark:text-slate-300">
+                            📝 "{payment.notes}"
+                          </span>
                         </>
                       )}
                     </div>

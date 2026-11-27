@@ -10,6 +10,7 @@ interface BottomNavigationProps {
   cartCount: number;
   lowStockCount: number;
   lang: 'hi' | 'en';
+  isHidden?: boolean;
 }
 
 export const BottomNavigation: React.FC<BottomNavigationProps> = ({
@@ -18,6 +19,7 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   cartCount,
   lowStockCount,
   lang,
+  isHidden = false,
 }) => {
   const tabs = [
     {
@@ -58,7 +60,13 @@ export const BottomNavigation: React.FC<BottomNavigationProps> = ({
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-lg px-2 py-1 max-w-md mx-auto transition-colors duration-200">
+    <nav
+      className={`fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-lg px-2 py-1 max-w-md mx-auto will-change-transform transition-all duration-300 ease-out ${
+        isHidden
+          ? 'translate-y-[140%] opacity-0 pointer-events-none'
+          : 'translate-y-0 opacity-100'
+      }`}
+    >
       <div className="flex items-center justify-around">
         {tabs.map((tab) => {
           const isActive = currentTab === tab.key;

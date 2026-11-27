@@ -3,12 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bill, Expense, Product, ShopSettings, StockMovement, SupplierPurchase } from './types';
+import {
+  Bill,
+  Expense,
+  PaymentRecord,
+  Product,
+  ShopSettings,
+  StockMovement,
+  SupplierPurchase,
+} from './types';
 import {
   AppBackupPayload,
   getStoredBills,
+  getStoredCollections,
   getStoredExpenses,
   getStoredMovements,
   getStoredProducts,
@@ -16,6 +25,7 @@ import {
   getStoredSettings,
   resetAppToDemoData,
   saveStoredBills,
+  saveStoredCollections,
   saveStoredExpenses,
   saveStoredMovements,
   saveStoredProducts,
@@ -49,6 +59,7 @@ export default function App() {
   const [purchases, setPurchases] = useState<SupplierPurchase[]>(() => getStoredPurchases());
   const [settings, setSettings] = useState<ShopSettings>(() => getStoredSettings());
   const [expenses, setExpenses] = useState<Expense[]>(() => getStoredExpenses());
+  const [collections, setCollections] = useState<PaymentRecord[]>(() => getStoredCollections());
 
   // UI State
   const [currentTab, setCurrentTab] = useState<TabKey>('home');
@@ -79,6 +90,110 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('app_lang', lang);
   }, [lang]);
+
+  // Auto-hide Top Header & Bottom Navigation on scroll with hysteresis & cooldown (no blinking)
+  const [areBarsHidden, setAreBarsHidden] = useState(false);
+  const areBarsHiddenRef = useRef(false);
+  const lastScrollYRef = useRef(0);
+  const accumulatedDeltaRef = useRef(0);
+  const lastToggleTimestampRef = useRef(0);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset bars visibility when switching tabs
+  useEffect(() => {
+    areBarsHiddenRef.current = false;
+    setAreBarsHidden(false);
+    lastScrollYRef.current = 0;
+    accumulatedDeltaRef.current = 0;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [currentTab]);
+
+  useEffect(() => {
+    let rafId: number | null = null;
+
+    const updateScrollState = () => {
+      rafId = null;
+      const containerY = isDesktopFrame && scrollContainerRef.current
+        ? scrollContainerRef.current.scrollTop
+        : 0;
+      const winY = window.scrollY || document.documentElement.scrollTop || 0;
+      const currentY = Math.max(0, winY, containerY);
+
+      const prevY = lastScrollYRef.current;
+      const stepDelta = currentY - prevY;
+      lastScrollYRef.current = currentY;
+
+      // Ignore sub-pixel / tiny scroll jitter
+      if (Math.abs(stepDelta) < 2) return;
+
+      const now = performance.now();
+
+      // Always show bars when near the top of the page
+      if (currentY <= 24) {
+        accumulatedDeltaRef.current = 0;
+        if (areBarsHiddenRef.current) {
+          areBarsHiddenRef.current = false;
+          lastToggleTimestampRef.current = now;
+          setAreBarsHidden(false);
+        }
+        return;
+      }
+
+      // Accumulate scroll distance in the same direction; reset when direction reverses
+      if (
+        (stepDelta > 0 && accumulatedDeltaRef.current < 0) ||
+        (stepDelta < 0 && accumulatedDeltaRef.current > 0)
+      ) {
+        accumulatedDeltaRef.current = 0;
+      }
+      accumulatedDeltaRef.current += stepDelta;
+
+      // Cooldown lock so bars never flicker/blink during a transition animation
+      if (now - lastToggleTimestampRef.current < 280) {
+        return;
+      }
+
+      // Hide bars after scrolling down at least 32px deliberately
+      if (accumulatedDeltaRef.current > 32 && currentY > 55 && !areBarsHiddenRef.current) {
+        areBarsHiddenRef.current = true;
+        accumulatedDeltaRef.current = 0;
+        lastToggleTimestampRef.current = now;
+        setAreBarsHidden(true);
+      }
+      // Show bars after scrolling up at least 28px deliberately
+      else if (accumulatedDeltaRef.current < -28 && areBarsHiddenRef.current) {
+        areBarsHiddenRef.current = false;
+        accumulatedDeltaRef.current = 0;
+        lastToggleTimestampRef.current = now;
+        setAreBarsHidden(false);
+      }
+    };
+
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(updateScrollState);
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    const containerEl = scrollContainerRef.current;
+    if (containerEl) {
+      containerEl.addEventListener('scroll', onScroll, { passive: true });
+    }
+
+    return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('scroll', onScroll);
+      if (containerEl) {
+        containerEl.removeEventListener('scroll', onScroll);
+      }
+    };
+  }, [isDesktopFrame]);
 
   const toggleDarkMode = () => {
     setIsDarkMode((prev) => {
@@ -175,6 +290,18 @@ export default function App() {
       });
     }
   }, [expenses, lang]);
+
+  useEffect(() => {
+    try {
+      saveStoredCollections(collections);
+    } catch (e: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'कलेक्शन सेव करने में त्रुटि' : 'Failed to Save Collections',
+        message: e?.message || 'LocalStorage error',
+      });
+    }
+  }, [collections, lang]);
 
   const handleSaveExpense = (newExpense: Expense) => {
     try {
@@ -825,7 +952,7 @@ export default function App() {
     }
   };
 
-  // Record Part Payment or Custom Collection against a bill or customer account
+  // Record Part Payment or Custom Old Collection against a bill or standalone customer account
   const handleRecordPartPayment = (payment: {
     billId?: string;
     customerName: string;
@@ -833,6 +960,8 @@ export default function App() {
     amount: number;
     paymentMethod: 'cash' | 'upi';
     notes?: string;
+    isOldPayment?: boolean;
+    oldBillRef?: string;
   }) => {
     try {
       if (!payment.amount || payment.amount <= 0) {
@@ -845,22 +974,44 @@ export default function App() {
       }
 
       const nowIso = new Date().toISOString();
-      const paymentRecord = {
+      const paymentRecord: PaymentRecord = {
         id: generateUniqueId('pay'),
         billId: payment.billId,
+        billNumber: payment.oldBillRef,
         customerName: payment.customerName,
         customerPhone: payment.customerPhone,
         amount: payment.amount,
         paymentMethod: payment.paymentMethod,
         notes: payment.notes,
+        isOldPayment: Boolean(payment.isOldPayment),
+        oldBillRef: payment.oldBillRef,
         date: nowIso,
         createdAt: nowIso,
       };
 
+      // Case 1: Explicit Old Payment / Standalone Collection without an App Bill
+      if (payment.isOldPayment) {
+        const updatedCollections = [paymentRecord, ...collections];
+        setCollections(updatedCollections);
+        saveStoredCollections(updatedCollections);
+
+        showToast({
+          type: 'success',
+          title:
+            lang === 'hi'
+              ? 'पुराना पेमेंट (Old Payment) जमा हो गया!'
+              : 'Old Payment Collected!',
+          message: `${payment.customerName} • +₹${payment.amount.toLocaleString('en-IN')} (${payment.paymentMethod.toUpperCase()})${
+            payment.notes ? ` • 📝 ${payment.notes}` : ''
+          }`,
+        });
+        return;
+      }
+
       let updatedBills = [...bills];
 
       if (payment.billId) {
-        // Allocate to specific bill
+        // Case 2: Allocate to specific bill
         updatedBills = updatedBills.map((b) => {
           if (b.id === payment.billId) {
             const currentPaid = b.paidAmount || 0;
@@ -880,7 +1031,7 @@ export default function App() {
           return b;
         });
       } else {
-        // Allocate sequentially across customer's pending udhar bills (FIFO)
+        // Case 3: Allocate sequentially across customer's pending udhar bills (FIFO)
         let unallocated = payment.amount;
         const customerPendingBills = updatedBills.filter(
           (b) =>
@@ -888,6 +1039,30 @@ export default function App() {
             b.paymentMethod === 'udhar' &&
             !b.isUdharPaid
         );
+
+        if (customerPendingBills.length === 0) {
+          // If customer has no pending bills in the app, automatically record as Old Payment so money is never lost
+          const autoOldRecord: PaymentRecord = {
+            ...paymentRecord,
+            isOldPayment: true,
+            notes:
+              payment.notes ||
+              (lang === 'hi' ? 'पुराना खाता / बिना बिल वसूली' : 'Old Balance Collection (No App Bill)'),
+          };
+          const updatedCollections = [autoOldRecord, ...collections];
+          setCollections(updatedCollections);
+          saveStoredCollections(updatedCollections);
+
+          showToast({
+            type: 'success',
+            title:
+              lang === 'hi'
+                ? 'पुराना पेमेंट (बिना बिल) जमा हो गया!'
+                : 'Recorded as Old Payment (No Bill)!',
+            message: `${payment.customerName} • +₹${payment.amount.toLocaleString('en-IN')}`,
+          });
+          return;
+        }
 
         updatedBills = updatedBills.map((b) => {
           if (customerPendingBills.some((cb) => cb.id === b.id) && unallocated > 0) {
@@ -910,6 +1085,24 @@ export default function App() {
           }
           return b;
         });
+
+        // If any excess amount remains after clearing all pending bills, store the excess as Old Payment
+        if (unallocated > 0) {
+          const excessOldRecord: PaymentRecord = {
+            ...paymentRecord,
+            id: generateUniqueId('pay-old'),
+            amount: unallocated,
+            isOldPayment: true,
+            notes:
+              payment.notes ||
+              (lang === 'hi'
+                ? 'बिल चुकता के बाद अतिरिक्त/पुराना जमा'
+                : 'Extra / Old Balance after clearing bills'),
+          };
+          const updatedCollections = [excessOldRecord, ...collections];
+          setCollections(updatedCollections);
+          saveStoredCollections(updatedCollections);
+        }
       }
 
       setBills(updatedBills);
@@ -934,6 +1127,31 @@ export default function App() {
     }
   };
 
+  // Delete Standalone / Old Payment Record
+  const handleDeleteCollection = (collectionId: string) => {
+    try {
+      const target = collections.find((c) => c.id === collectionId);
+      const updated = collections.filter((c) => c.id !== collectionId);
+      setCollections(updated);
+      saveStoredCollections(updated);
+      showToast({
+        type: 'warning',
+        title: lang === 'hi' ? 'पुराना पेमेंट रिकॉर्ड हटाया गया' : 'Old Payment Deleted',
+        message: target
+          ? `${target.customerName} • ₹${target.amount.toLocaleString('en-IN')}`
+          : lang === 'hi'
+          ? 'पेमेंट रिकॉर्ड डिलीट कर दिया गया।'
+          : 'Old payment record removed.',
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'डिलीट नहीं हुआ' : 'Delete Failed',
+        message: err?.message || 'Could not delete old payment record',
+      });
+    }
+  };
+
   // Reset to Demo Data
   const handleResetDemoData = () => {
     try {
@@ -944,6 +1162,7 @@ export default function App() {
       setPurchases(getStoredPurchases());
       setSettings(getStoredSettings());
       setExpenses(getStoredExpenses());
+      setCollections(getStoredCollections());
       setIsSettingsModalOpen(false);
       setSelectedProductForDetail(null);
       setOpenDetailWithAddStock(false);
@@ -991,6 +1210,10 @@ export default function App() {
       if (Array.isArray(backup.movements)) {
         setMovements(backup.movements);
         saveStoredMovements(backup.movements);
+      }
+      if (Array.isArray(backup.collections)) {
+        setCollections(backup.collections);
+        saveStoredCollections(backup.collections);
       }
 
       setIsSettingsModalOpen(false);
@@ -1051,13 +1274,14 @@ export default function App() {
 
         {/* Main Container: Mobile viewport or Phone Frame */}
         <div
+          ref={scrollContainerRef}
           className={`w-full max-w-md ${
             isDarkMode
               ? 'bg-slate-900 border-slate-800 text-slate-100'
               : 'bg-white border-slate-200 text-slate-800'
-          } min-h-screen flex flex-col relative transition-all duration-300 ${
+          } min-h-screen flex flex-col relative transition-colors duration-300 ${
             isDesktopFrame
-              ? 'rounded-[40px] shadow-2xl border-8 border-slate-800 dark:border-slate-700 overflow-hidden min-h-[850px] max-h-[92vh]'
+              ? 'rounded-[40px] shadow-2xl border-8 border-slate-800 dark:border-slate-700 overflow-y-auto overflow-x-hidden min-h-[850px] max-h-[92vh]'
               : 'shadow-sm'
           }`}
         >
@@ -1076,6 +1300,7 @@ export default function App() {
             settings={settings}
             isOnline={isOnline}
             lang={lang}
+            isHidden={areBarsHidden}
             onToggleLang={() => {
               const nextLang = lang === 'hi' ? 'en' : 'hi';
               setLang(nextLang);
@@ -1094,7 +1319,7 @@ export default function App() {
           />
 
           {/* Screen Router View with Smooth Transitions & Error Boundary */}
-          <main className="flex-1 p-3 overflow-y-auto overflow-x-hidden">
+          <main className="flex-1 p-3 overflow-x-hidden">
             <AppErrorBoundary
               key={currentTab}
               sectionName={currentTab.toUpperCase()}
@@ -1115,6 +1340,7 @@ export default function App() {
                       bills={bills}
                       settings={settings}
                       expenses={expenses}
+                      collections={collections}
                       onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
                       lang={lang}
                       onNavigate={(tab, subTab) => {
@@ -1140,6 +1366,7 @@ export default function App() {
                       products={products}
                       settings={settings}
                       lang={lang}
+                      isBarsHidden={areBarsHidden}
                       onSaveBill={handleSaveBill}
                       onOpenSuccessModal={(bill) => {
                         setLatestBill(bill);
@@ -1186,11 +1413,13 @@ export default function App() {
                       products={products}
                       settings={settings}
                       expenses={expenses}
+                      collections={collections}
                       initialTab={initialReportSubTab}
                       onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
                       onDeleteExpense={handleDeleteExpense}
                       onSettleUdhar={handleSettleUdhar}
                       onRecordPartPayment={handleRecordPartPayment}
+                      onDeleteCollection={handleDeleteCollection}
                       onViewBill={(bill) => {
                         const fresh = bills.find((b) => b.id === bill.id) || bill;
                         setLatestBill(fresh);
@@ -1217,6 +1446,7 @@ export default function App() {
             cartCount={0}
             lowStockCount={lowStockCount}
             lang={lang}
+            isHidden={areBarsHidden}
           />
         </div>
 
@@ -1279,6 +1509,7 @@ export default function App() {
           purchases={purchases}
           expenses={expenses}
           movements={movements}
+          collections={collections}
           isOpen={isSettingsModalOpen}
           onClose={() => setIsSettingsModalOpen(false)}
           onSave={(newSettings) => {
