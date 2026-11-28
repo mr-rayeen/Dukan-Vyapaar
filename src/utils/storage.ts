@@ -1,4 +1,13 @@
-import { Bill, Expense, Product, ShopSettings, StockMovement, SupplierPurchase } from '../types';
+import {
+  Bill,
+  BillingPreset,
+  CustomerRecord,
+  Expense,
+  Product,
+  ShopSettings,
+  StockMovement,
+  SupplierPurchase,
+} from '../types';
 import { composePieces } from './stockLogic';
 
 const STORAGE_KEYS = {
@@ -8,6 +17,8 @@ const STORAGE_KEYS = {
   PURCHASES: 'dukaan_purchases_v1',
   SETTINGS: 'dukaan_settings_v1',
   EXPENSES: 'dukaan_expenses_v1',
+  PRESETS: 'dukaan_billing_presets_v1',
+  CUSTOMERS: 'dukaan_customers_v1',
   MANUAL_DEMO_FLAG: 'dukaan_manual_demo_loaded_v1',
 };
 
@@ -769,6 +780,95 @@ export const INITIAL_EXPENSES: Expense[] = [
   },
 ];
 
+export const INITIAL_PRESETS: BillingPreset[] = [
+  {
+    id: 'preset-namkeen-mix-1',
+    name: '1 Box Mix Namkeen (1-1 Ladi)',
+    mode: 'random_mix',
+    categoryFilter: 'all',
+    randomItemCount: 12,
+    pieceQtyPerItem: 1,
+    createdAt: '2026-11-01T10:00:00.000Z',
+  },
+];
+
+export function getStoredBillingPresets(): BillingPreset[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PRESETS);
+    if (!raw) {
+      return INITIAL_PRESETS;
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return INITIAL_PRESETS;
+    return parsed;
+  } catch {
+    return INITIAL_PRESETS;
+  }
+}
+
+export function saveStoredBillingPresets(presets: BillingPreset[]): void {
+  localStorage.setItem(STORAGE_KEYS.PRESETS, JSON.stringify(presets));
+}
+
+export function getStoredCustomers(): CustomerRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CUSTOMERS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredCustomers(customers: CustomerRecord[]): void {
+  localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(customers));
+}
+
+/**
+ * Automatically saves or updates a customer in the background customer database
+ * whenever a bill or payment is saved, matching space-insensitively.
+ */
+export function upsertCustomerInStorage(name?: string, phone?: string): CustomerRecord[] {
+  const cleanName = (name || '').trim();
+  const normKey = cleanName.toLowerCase().replace(/\s+/g, '');
+  const current = getStoredCustomers();
+  if (!normKey || normKey === 'cashcustomer' || normKey === 'cash') {
+    return current;
+  }
+
+  const nowIso = new Date().toISOString();
+  const cleanPhone = (phone || '').trim() || undefined;
+  let found = false;
+
+  const updated = current.map((c) => {
+    const cNorm = (c.name || '').toLowerCase().replace(/\s+/g, '');
+    if (cNorm === normKey) {
+      found = true;
+      return {
+        ...c,
+        name: cleanName.length >= c.name.length ? cleanName : c.name,
+        phone: cleanPhone || c.phone,
+        updatedAt: nowIso,
+      };
+    }
+    return c;
+  });
+
+  if (!found) {
+    updated.unshift({
+      id: `cust-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      name: cleanName,
+      phone: cleanPhone,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+
+  saveStoredCustomers(updated);
+  return updated;
+}
+
 export function getStoredExpenses(): Expense[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.EXPENSES);
@@ -806,6 +906,8 @@ export function resetAppToDemoData(): void {
   localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(INITIAL_EXPENSES));
   localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify([]));
   localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(INITIAL_PURCHASES));
+  localStorage.setItem(STORAGE_KEYS.PRESETS, JSON.stringify(INITIAL_PRESETS));
+  localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify([]));
 }
 
 export interface AppBackupPayload {

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bill, Expense, PaymentRecord, Product, ShopSettings } from '../../types';
 import { decomposePieces } from '../../utils/stockLogic';
+import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import {
   Calendar,
   CreditCard,
@@ -167,30 +168,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const outstandingBills = useMemo(() => {
     let list = bills.filter((b) => b.paymentMethod === 'udhar' && !b.isUdharPaid);
     if (udharFilterQuery.trim()) {
-      const q = udharFilterQuery.toLowerCase();
-      list = list.filter(
-        (b) =>
-          b.customerName.toLowerCase().includes(q) ||
-          (b.customerPhone && b.customerPhone.includes(q)) ||
-          b.billNumber.toLowerCase().includes(q)
+      list = list.filter((b) =>
+        matchesSpaceInsensitive(udharFilterQuery, b.customerName, b.customerPhone, b.billNumber)
       );
     }
     return list;
   }, [bills, udharFilterQuery]);
 
-  // Bills search by customer name, bill number, payment method, or date — always sorted newest-first
+  // Bills search by customer name, bill number, payment method, or date (space-insensitive) — always sorted newest-first
   const filteredBills = useMemo(() => {
     const sorted = [...bills].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
     if (!billSearchQuery.trim()) return sorted;
-    const q = billSearchQuery.toLowerCase().trim();
     return sorted.filter((b) => {
-      const matchName = b.customerName.toLowerCase().includes(q);
-      const matchPhone = b.customerPhone ? b.customerPhone.includes(q) : false;
-      const matchBillNo = b.billNumber.toLowerCase().includes(q);
-      const matchPaymentMethod = b.paymentMethod.toLowerCase().includes(q);
-
       const d = new Date(b.createdAt);
       const localDateStr = d.toLocaleDateString().toLowerCase();
       const isoStr = b.createdAt.toLowerCase();
@@ -200,12 +191,16 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       const yearStr = String(d.getFullYear());
       const customDateStr = `${dayStr} ${monthName} ${yearStr}`.toLowerCase();
 
-      const matchDate =
-        localDateStr.includes(q) ||
-        isoStr.includes(q) ||
-        customDateStr.includes(q);
-
-      return matchName || matchPhone || matchBillNo || matchPaymentMethod || matchDate;
+      return matchesSpaceInsensitive(
+        billSearchQuery,
+        b.customerName,
+        b.customerPhone,
+        b.billNumber,
+        b.paymentMethod,
+        localDateStr,
+        isoStr,
+        customDateStr
+      );
     });
   }, [bills, billSearchQuery]);
 
@@ -1729,7 +1724,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               }
 
               if (udharFilterQuery.trim()) {
-                const q = udharFilterQuery.toLowerCase().trim();
                 filteredPayments = filteredPayments.filter((p) => {
                   const d = new Date(p.timestamp);
                   const dateFormatted = d
@@ -1739,12 +1733,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       year: 'numeric',
                     })
                     .toLowerCase();
-                  return (
-                    p.customerName.toLowerCase().includes(q) ||
-                    (p.customerPhone && p.customerPhone.includes(q)) ||
-                    p.billNumber.toLowerCase().includes(q) ||
-                    p.notes.toLowerCase().includes(q) ||
-                    dateFormatted.includes(q)
+                  return matchesSpaceInsensitive(
+                    udharFilterQuery,
+                    p.customerName,
+                    p.customerPhone,
+                    p.billNumber,
+                    p.notes,
+                    dateFormatted
                   );
                 });
               }
@@ -2008,12 +2003,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             }
 
             if (udharFilterQuery.trim()) {
-              const q = udharFilterQuery.toLowerCase();
-              customerList = customerList.filter(
-                (c) =>
-                  c.name.toLowerCase().includes(q) ||
-                  (c.phone && c.phone.includes(q)) ||
-                  (c.latestPaymentNote && c.latestPaymentNote.toLowerCase().includes(q))
+              customerList = customerList.filter((c) =>
+                matchesSpaceInsensitive(
+                  udharFilterQuery,
+                  c.name,
+                  c.phone,
+                  c.latestPaymentNote
+                )
               );
             }
 

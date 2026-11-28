@@ -245,18 +245,22 @@ function renderInvoiceBlock(
     doc.text(packSizeText, colPack, y);
 
     // Quantity
+    const freeLadi = item.freePieceQty || 0;
     let qtyDisplay = '';
     if (item.cartonQty > 0 && item.pieceQty > 0) {
       qtyDisplay = `${item.cartonQty} Box + ${item.pieceQty} Ladi`;
       totalBoxes += item.cartonQty;
-      totalQtySummaryLadi += (item.cartonQty * item.packSize) + item.pieceQty;
+      totalQtySummaryLadi += item.cartonQty * item.packSize + item.pieceQty + freeLadi;
     } else if (item.cartonQty > 0) {
       qtyDisplay = `${item.cartonQty} Box`;
       totalBoxes += item.cartonQty;
-      totalQtySummaryLadi += item.cartonQty * item.packSize;
+      totalQtySummaryLadi += item.cartonQty * item.packSize + freeLadi;
     } else {
       qtyDisplay = `${item.pieceQty} Ladi`;
-      totalQtySummaryLadi += item.pieceQty;
+      totalQtySummaryLadi += item.pieceQty + freeLadi;
+    }
+    if (freeLadi > 0) {
+      qtyDisplay += ` (+${freeLadi} Free)`;
     }
     doc.text(qtyDisplay, colQty, y);
 
@@ -265,6 +269,24 @@ function renderInvoiceBlock(
 
     y += isHalfPage ? 4.2 : 5.5;
   });
+
+  if ((bill.cartSchemeFreeQty || 0) > 0) {
+    const schemeFree = bill.cartSchemeFreeQty || 0;
+    totalQtySummaryLadi += schemeFree;
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(194, 65, 12); // Orange 700
+    doc.text('*', colIndex, y);
+    const schemeDesc = bill.cartSchemeFreeProductName
+      ? `CART SCHEME FREE (${bill.cartSchemeFreeProductName.toUpperCase()})`
+      : 'CART SCHEME FREE LADI';
+    doc.text(schemeDesc, colDesc, y);
+    doc.text('Scheme Offer', colPack, y);
+    doc.text(`+${schemeFree} Ladi FREE`, colQty, y);
+    doc.text('FREE (Rs. 0)', colAmt, y, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(15, 23, 42);
+    y += isHalfPage ? 4.2 : 5.5;
+  }
 
   // Table bottom border
   y += isHalfPage ? 0.5 : 1.5;
@@ -278,9 +300,11 @@ function renderInvoiceBlock(
   doc.setFontSize(isHalfPage ? 6.5 : 7.5);
   doc.setTextColor(71, 85, 105);
 
-  let qtyString = `${totalQtySummaryLadi} Ladi`;
+  const schemeNote =
+    (bill.cartSchemeFreeQty || 0) > 0 ? ` [Incl. +${bill.cartSchemeFreeQty} Free]` : '';
+  let qtyString = `${totalQtySummaryLadi} Ladi${schemeNote}`;
   if (totalBoxes > 0) {
-    qtyString = `${totalBoxes} Box (${totalQtySummaryLadi} Ladi)`;
+    qtyString = `${totalBoxes} Box (${totalQtySummaryLadi} Ladi${schemeNote})`;
   }
   doc.text(`Total Items: ${bill.items.length}  |  Total Qty: ${qtyString}`, leftX, y);
 

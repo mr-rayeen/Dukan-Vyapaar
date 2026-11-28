@@ -29,6 +29,7 @@ import {
   saveStoredProducts,
   saveStoredPurchases,
   saveStoredSettings,
+  upsertCustomerInStorage,
 } from './utils/storage';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { MobileHeader } from './components/layout/MobileHeader';
@@ -46,8 +47,9 @@ import { SettingsModal } from './components/common/SettingsModal';
 import { ExpenseModal } from './components/expenses/ExpenseModal';
 import { ToastProvider, showToast } from './components/common/ToastProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
-import { isLowStock } from './utils/stockLogic';
+import { decomposePieces, isLowStock } from './utils/stockLogic';
 import { generateUniqueId } from './utils/idGenerator';
+import { StockAuditAdjustmentItem } from './components/inventory/StockAuditModal';
 
 export default function App() {
   // Persistence state
@@ -370,7 +372,8 @@ export default function App() {
         const newMovements: StockMovement[] = [];
 
         newBill.items.forEach((item) => {
-          const piecesSold = item.cartonQty * item.packSize + item.pieceQty;
+          const freeLadi = item.freePieceQty || 0;
+          const piecesSold = item.cartonQty * item.packSize + item.pieceQty + freeLadi;
 
           updatedProducts = updatedProducts.map((p) => {
             if (p.id === item.productId) {
@@ -381,10 +384,14 @@ export default function App() {
                 productName: p.name,
                 type: 'sale',
                 cartonQty: item.cartonQty,
-                pieceQty: item.pieceQty,
+                pieceQty: item.pieceQty + freeLadi,
                 totalPiecesDelta: -piecesSold,
                 remainingTotalPieces: newTotalPieces,
                 referenceId: newBill.billNumber,
+                notes:
+                  freeLadi > 0
+                    ? `Scheme: +${freeLadi} Ladi Free (Billed: ${item.cartonQty} Box, ${item.pieceQty} Ladi)`
+                    : undefined,
                 timestamp: newBill.createdAt,
               });
               return {
@@ -397,9 +404,41 @@ export default function App() {
           });
         });
 
+        // Deduct whole-cart scheme free ladi if a free product was chosen
+        const cartFreeQty = newBill.cartSchemeFreeQty || 0;
+        if (cartFreeQty > 0 && newBill.cartSchemeFreeProductId) {
+          updatedProducts = updatedProducts.map((p) => {
+            if (p.id === newBill.cartSchemeFreeProductId) {
+              const newTotalPieces = Math.max(0, p.totalPieces - cartFreeQty);
+              newMovements.push({
+                id: generateUniqueId(`mov-scheme-${p.id}`),
+                productId: p.id,
+                productName: p.name,
+                type: 'sale',
+                cartonQty: 0,
+                pieceQty: cartFreeQty,
+                totalPiecesDelta: -cartFreeQty,
+                remainingTotalPieces: newTotalPieces,
+                referenceId: newBill.billNumber,
+                notes: `Cart Scheme Free: +${cartFreeQty} Ladi FREE`,
+                timestamp: newBill.createdAt,
+              });
+              return {
+                ...p,
+                totalPieces: newTotalPieces,
+                updatedAt: new Date().toISOString(),
+              };
+            }
+            return p;
+          });
+        }
+
         setProducts(updatedProducts);
         setMovements([...newMovements, ...movements]);
       }
+
+      // Automatically add or update customer in the persistent customer database
+      upsertCustomerInStorage(newBill.customerName, newBill.customerPhone);
 
       setBills([newBill, ...bills]);
       setLatestBill(newBill);
@@ -810,6 +849,102 @@ export default function App() {
     }
   };
 
+  // Handle Physical Stock Audit & Automatically Log Differences as 'adjustment' Movements
+  const handleCommitStockAudit = (
+    adjustments: StockAuditAdjustmentItem[],
+    auditNote?: string
+  ) => {
+    try {
+      if (!adjustments || adjustments.length === 0) return;
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const dateCode = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}${String(now.getDate()).padStart(2, '0')}`;
+      const auditRef = `AUD-${dateCode}-${Math.floor(100 + Math.random() * 900)}`;
+
+      const adjustmentMap = new Map<string, StockAuditAdjustmentItem>();
+      adjustments.forEach((adj) => {
+        adjustmentMap.set(adj.productId, adj);
+      });
+
+      const newMovements: StockMovement[] = [];
+      let adjustedCount = 0;
+
+      const updatedProducts = products.map((p) => {
+        const adj = adjustmentMap.get(p.id);
+        if (!adj) return p;
+
+        const physicalTotal = Math.max(0, Math.floor(adj.physicalTotalPieces));
+        const deltaPieces = physicalTotal - p.totalPieces;
+        if (deltaPieces === 0) return p;
+
+        adjustedCount += 1;
+        const absDelta = Math.abs(deltaPieces);
+        const { cartons: deltaBoxes, loosePieces: deltaLoose } = decomposePieces(
+          absDelta,
+          p.packSize
+        );
+        const sysDecomposed = decomposePieces(p.totalPieces, p.packSize);
+        const physDecomposed = decomposePieces(physicalTotal, p.packSize);
+
+        const noteParts = [
+          `Stock Audit: System ${sysDecomposed.cartons}B+${sysDecomposed.loosePieces}L (${p.totalPieces}L) → Physical ${physDecomposed.cartons}B+${physDecomposed.loosePieces}L (${physicalTotal}L)`,
+        ];
+        if (adj.note) noteParts.push(adj.note);
+        if (auditNote) noteParts.push(auditNote);
+
+        newMovements.push({
+          id: generateUniqueId(`mov-audit-${p.id}`),
+          productId: p.id,
+          productName: p.name,
+          type: 'adjustment',
+          cartonQty: deltaBoxes,
+          pieceQty: deltaLoose,
+          totalPiecesDelta: deltaPieces,
+          remainingTotalPieces: physicalTotal,
+          referenceId: auditRef,
+          notes: noteParts.join(' • '),
+          timestamp: nowIso,
+        });
+
+        return {
+          ...p,
+          totalPieces: physicalTotal,
+          updatedAt: nowIso,
+        };
+      });
+
+      if (adjustedCount === 0) return;
+
+      const nextMovements = [...newMovements, ...movements];
+      setProducts(updatedProducts);
+      setMovements(nextMovements);
+      saveStoredProducts(updatedProducts);
+      saveStoredMovements(nextMovements);
+
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `स्टॉक ऑडिट सेव हो गया (${auditRef})`
+            : `Stock Audit Saved (${auditRef})`,
+        message:
+          lang === 'hi'
+            ? `${adjustedCount} आइटम्स का अंतर Adjustment हिस्ट्री में दर्ज कर दिया गया।`
+            : `Logged ${adjustedCount} physical stock difference(s) as Adjustment movements.`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'स्टॉक ऑडिट सेव नहीं हुआ' : 'Failed to Save Stock Audit',
+        message: err?.message || 'Error committing stock audit adjustments',
+      });
+    }
+  };
+
   // Handle Delete Bill (Cancel wrong bill & restore deducted stock back to godown if stock was deducted)
   const handleDeleteBill = (billId: string) => {
     try {
@@ -831,7 +966,8 @@ export default function App() {
         const newMovements: StockMovement[] = [];
 
         billToDelete.items.forEach((item) => {
-          const piecesToRestore = item.cartonQty * item.packSize + item.pieceQty;
+          const freeLadi = item.freePieceQty || 0;
+          const piecesToRestore = item.cartonQty * item.packSize + item.pieceQty + freeLadi;
 
           updatedProducts = updatedProducts.map((p) => {
             if (p.id === item.productId) {
@@ -842,7 +978,7 @@ export default function App() {
                 productName: p.name,
                 type: 'adjustment',
                 cartonQty: item.cartonQty,
-                pieceQty: item.pieceQty,
+                pieceQty: item.pieceQty + freeLadi,
                 totalPiecesDelta: piecesToRestore,
                 remainingTotalPieces: restoredTotal,
                 referenceId: billToDelete.billNumber,
@@ -858,6 +994,34 @@ export default function App() {
             return p;
           });
         });
+
+        const cartFreeQty = billToDelete.cartSchemeFreeQty || 0;
+        if (cartFreeQty > 0 && billToDelete.cartSchemeFreeProductId) {
+          updatedProducts = updatedProducts.map((p) => {
+            if (p.id === billToDelete.cartSchemeFreeProductId) {
+              const restoredTotal = p.totalPieces + cartFreeQty;
+              newMovements.push({
+                id: generateUniqueId(`mov-scheme-${p.id}`),
+                productId: p.id,
+                productName: p.name,
+                type: 'adjustment',
+                cartonQty: 0,
+                pieceQty: cartFreeQty,
+                totalPiecesDelta: cartFreeQty,
+                remainingTotalPieces: restoredTotal,
+                referenceId: billToDelete.billNumber,
+                notes: `Bill Cancelled (Scheme Free Restored): ${billToDelete.billNumber}`,
+                timestamp: new Date().toISOString(),
+              });
+              return {
+                ...p,
+                totalPieces: restoredTotal,
+                updatedAt: new Date().toISOString(),
+              };
+            }
+            return p;
+          });
+        }
 
         const updatedMovements = [...newMovements, ...movements];
         setProducts(updatedProducts);
@@ -1056,6 +1220,8 @@ export default function App() {
           return b;
         });
       }
+
+      upsertCustomerInStorage(payment.customerName, payment.customerPhone);
 
       setBills(updatedBills);
       saveStoredBills(updatedBills);
@@ -1285,6 +1451,7 @@ export default function App() {
                   {currentTab === 'billing' && (
                     <BillingScreen
                       products={products}
+                      bills={bills}
                       settings={settings}
                       lang={lang}
                       isBarsHidden={areBarsHidden}
@@ -1299,6 +1466,7 @@ export default function App() {
                   {currentTab === 'inventory' && (
                     <InventoryScreen
                       products={products}
+                      movements={movements}
                       lang={lang}
                       onOpenAddProduct={() => {
                         setProductToEdit(null);
@@ -1315,6 +1483,7 @@ export default function App() {
                       onDeleteProduct={handleDeleteProduct}
                       onBulkDeleteProducts={handleBulkDeleteProducts}
                       onBulkUpdateCategory={handleBulkUpdateCategory}
+                      onCommitStockAudit={handleCommitStockAudit}
                     />
                   )}
 

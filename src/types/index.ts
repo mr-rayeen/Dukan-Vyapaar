@@ -37,10 +37,29 @@ export interface BillItem {
   packSize: number;
   cartonQty: number;
   pieceQty: number;
-  totalPieces: number;
+  freePieceQty?: number; // Scheme free ladi/pieces (not billed, but deducted from stock)
+  totalPieces: number; // Total physical pieces leaving stock (cartonQty * packSize + pieceQty + freePieceQty)
   cartonPrice: number;
   piecePrice: number;
   totalAmount: number;
+}
+
+export interface BillingPresetItem {
+  productId: string;
+  cartonQty: number;
+  pieceQty: number;
+  freePieceQty?: number;
+}
+
+export interface BillingPreset {
+  id: string;
+  name: string;
+  mode: 'random_mix' | 'fixed_bundle';
+  categoryFilter?: string; // 'all' or specific category name
+  randomItemCount?: number; // e.g., 12 different products
+  pieceQtyPerItem?: number; // e.g., 1 ladi each
+  fixedItems?: BillingPresetItem[];
+  createdAt: string;
 }
 
 export interface PaymentRecord {
@@ -65,6 +84,9 @@ export interface Bill {
   subtotal: number;
   discount: number;
   totalAmount: number;
+  cartSchemeFreeQty?: number; // Whole-cart scheme free ladi count (e.g. 20 ladi par 1 ladi free across entire cart)
+  cartSchemeFreeProductId?: string; // Optional specific product ID given as free ladi for stock deduction
+  cartSchemeFreeProductName?: string; // Name of free product or scheme note
   paidAmount?: number; // Total amount paid towards this bill so far
   payments?: PaymentRecord[]; // Parted payment history for this specific bill
   paymentMethod: PaymentMethod;
@@ -142,4 +164,13 @@ export interface ShopSettings {
   upiId?: string;
   currency: string;
 }
+
+export interface CustomerRecord {
+  id: string;
+  name: string;
+  phone?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 

@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useRef } from 'react';
-import { Product } from '../../types';
+import { Product, StockMovement } from '../../types';
 import { decomposePieces, isLowStock } from '../../utils/stockLogic';
+import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { StockAuditModal, StockAuditAdjustmentItem } from './StockAuditModal';
 import {
   Search,
   Plus,
@@ -16,18 +18,21 @@ import {
   ArrowUpDown,
   ArrowUpNarrowWide,
   ArrowDownAZ,
+  ClipboardCheck,
 } from 'lucide-react';
 
 type InventorySortOption = 'default' | 'stock_asc' | 'name_asc';
 
 interface InventoryScreenProps {
   products: Product[];
+  movements?: StockMovement[];
   onOpenAddProduct: () => void;
   onSelectProduct: (product: Product) => void;
   onOpenAddStock?: (product: Product) => void;
   onDeleteProduct?: (productId: string) => void;
   onBulkDeleteProducts?: (productIds: string[]) => void;
   onBulkUpdateCategory?: (productIds: string[], newCategory: string) => void;
+  onCommitStockAudit?: (adjustments: StockAuditAdjustmentItem[], auditNote?: string) => void;
   lang: 'hi' | 'en';
 }
 
@@ -44,12 +49,14 @@ const PRESET_CATEGORIES = [
 
 export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   products,
+  movements = [],
   onOpenAddProduct,
   onSelectProduct,
   onOpenAddStock,
   onDeleteProduct,
   onBulkDeleteProducts,
   onBulkUpdateCategory,
+  onCommitStockAudit,
   lang,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,6 +64,8 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [filterLowStockOnly, setFilterLowStockOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<InventorySortOption>('default');
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+  const [isAuditModalOpen, setIsAuditModalOpen] = useState<boolean>(false);
+  const [auditScopedIds, setAuditScopedIds] = useState<string[] | undefined>(undefined);
 
   // Multi-select state (triggered by holding/long-pressing an item or tapping Select button)
   const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
@@ -92,13 +101,8 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
       list = list.filter((p) => p.category === selectedCategory);
     }
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          (p.hindiName && p.hindiName.toLowerCase().includes(q)) ||
-          (p.category && p.category.toLowerCase().includes(q)) ||
-          (p.barcode && p.barcode.includes(q))
+      list = list.filter((p) =>
+        matchesSpaceInsensitive(searchQuery, p.name, p.hindiName, p.category, p.barcode)
       );
     }
 
@@ -225,8 +229,8 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
     <div className="space-y-3 pb-28">
       {/* Top Inventory Summary Bar */}
       <div className="bg-gradient-to-r from-blue-700 to-indigo-800 rounded-2xl p-4 text-white shadow-md">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
             <span className="text-[10px] font-bold text-blue-200 uppercase tracking-wide">
               {lang === 'hi' ? 'गोदाम स्टॉक (Godown Inventory)' : 'Godown Stock Summary'}
             </span>
@@ -236,19 +240,38 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 {lang === 'hi' ? 'बॉक्स' : 'Boxes'}
               </span>
             </h2>
-            <div className="text-xs text-blue-100 mt-0.5">
+            <div className="text-xs text-blue-100 mt-0.5 truncate">
               {products.length} Products Master • {totalGodownLadi.toLocaleString('en-IN')} Total Ladi (लड़ी)
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenAddProduct}
-            className="bg-white text-blue-900 font-black text-xs px-3.5 py-2.5 rounded-xl shadow-md active:scale-95 transition flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4 text-blue-600" />
-            <span>{lang === 'hi' ? 'नया आइटम' : 'Add Item'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAuditScopedIds(undefined);
+                setIsAuditModalOpen(true);
+              }}
+              className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs px-3 py-2.5 rounded-xl shadow-md active:scale-95 transition flex items-center gap-1.5"
+              title={
+                lang === 'hi'
+                  ? 'गोदाम का भौतिक स्टॉक गिनें व मिलान करें'
+                  : 'Perform manual physical stock audit & log adjustments'
+              }
+            >
+              <ClipboardCheck className="w-4 h-4 text-slate-900" />
+              <span>{lang === 'hi' ? 'स्टॉक ऑडिट' : 'Stock Audit'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenAddProduct}
+              className="bg-white text-blue-900 font-black text-xs px-3 py-2.5 rounded-xl shadow-md active:scale-95 transition flex items-center gap-1"
+            >
+              <Plus className="w-4 h-4 text-blue-600" />
+              <span>{lang === 'hi' ? 'नया आइटम' : 'Add Item'}</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -413,8 +436,28 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             </button>
           </div>
 
-          {/* Primary Bulk Buttons: Add to Category & Delete Selected */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* Primary Bulk Buttons: Stock Audit Selected, Add to Category & Delete Selected */}
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              disabled={selectedIds.size === 0}
+              onClick={() => {
+                setAuditScopedIds(Array.from(selectedIds));
+                setIsAuditModalOpen(true);
+                exitSelectionMode();
+              }}
+              className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
+                selectedIds.size === 0
+                  ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                  : 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-sm'
+              }`}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {lang === 'hi' ? 'स्टॉक ऑडिट' : 'Audit Stock'}
+              </span>
+            </button>
+
             <button
               type="button"
               disabled={selectedIds.size === 0}
@@ -422,15 +465,15 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 setShowBulkCategoryModal((prev) => !prev);
                 setShowBulkDeleteConfirm(false);
               }}
-              className={`py-2 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 ${
+              className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
                 selectedIds.size === 0
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                   : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm'
               }`}
             >
-              <FolderPlus className="w-4 h-4" />
-              <span>
-                {lang === 'hi' ? 'कैटेगरी में डालें' : 'Add to Category'}
+              <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {lang === 'hi' ? 'कैटेगरी' : 'Category'}
               </span>
             </button>
 
@@ -441,16 +484,16 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 setShowBulkDeleteConfirm((prev) => !prev);
                 setShowBulkCategoryModal(false);
               }}
-              className={`py-2 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95 ${
+              className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
                 selectedIds.size === 0
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                   : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm'
               }`}
             >
-              <Trash2 className="w-4 h-4" />
-              <span>
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
                 {lang === 'hi'
-                  ? `एक साथ हटाएं (${selectedIds.size})`
+                  ? `हटाएं (${selectedIds.size})`
                   : `Delete (${selectedIds.size})`}
               </span>
             </button>
@@ -827,6 +870,24 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
           </div>
         )}
       </div>
+
+      {/* Physical Stock Audit Modal */}
+      <StockAuditModal
+        isOpen={isAuditModalOpen}
+        onClose={() => {
+          setIsAuditModalOpen(false);
+          setAuditScopedIds(undefined);
+        }}
+        products={products}
+        movements={movements}
+        initialSelectedIds={auditScopedIds}
+        onCommitAudit={(adjustments, auditNote) => {
+          if (onCommitStockAudit) {
+            onCommitStockAudit(adjustments, auditNote);
+          }
+        }}
+        lang={lang}
+      />
     </div>
   );
 };

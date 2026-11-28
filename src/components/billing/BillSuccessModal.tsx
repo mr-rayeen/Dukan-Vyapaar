@@ -210,15 +210,35 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
                 } else {
                   qtyText = `${item.pieceQty} Ladi`;
                 }
+                const freeLadi = item.freePieceQty || 0;
                 return (
-                  <div key={idx} className="flex justify-between text-[11px]">
-                    <span className="text-slate-700 dark:text-slate-300 truncate max-w-[190px]">
-                      {item.productName} <span className="text-slate-500 dark:text-slate-400 font-semibold">({qtyText})</span>
+                  <div key={idx} className="flex justify-between text-[11px] gap-2">
+                    <span className="text-slate-700 dark:text-slate-300 truncate max-w-[215px]">
+                      {item.productName}{' '}
+                      <span className="text-slate-500 dark:text-slate-400 font-semibold">
+                        ({qtyText}
+                        {freeLadi > 0 ? ` + ${freeLadi} Free` : ''})
+                      </span>
                     </span>
-                    <span className="font-bold text-slate-900 dark:text-white">₹{item.totalAmount}</span>
+                    <span className="font-bold text-slate-900 dark:text-white shrink-0">
+                      ₹{item.totalAmount}
+                    </span>
                   </div>
                 );
               })}
+
+              {(bill.cartSchemeFreeQty || 0) > 0 && (
+                <div className="flex justify-between text-[11px] gap-2 pt-1 border-t border-dashed border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-400 font-extrabold">
+                  <span className="truncate">
+                    🎁 {lang === 'hi' ? 'कार्ट स्कीम फ्री:' : 'Cart Scheme Free:'} +
+                    {bill.cartSchemeFreeQty} Ladi
+                    {bill.cartSchemeFreeProductName
+                      ? ` (${bill.cartSchemeFreeProductName})`
+                      : ''}
+                  </span>
+                  <span className="shrink-0">FREE (₹0)</span>
+                </div>
+              )}
             </div>
           </div>
 

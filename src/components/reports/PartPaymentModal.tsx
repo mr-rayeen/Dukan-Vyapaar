@@ -1,6 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { Bill } from '../../types';
 import {
+  matchesSpaceInsensitive,
+  normalizeForSpaceInsensitiveSearch,
+} from '../../utils/searchUtils';
+import { getStoredCustomers } from '../../utils/storage';
+import {
   X,
   CheckCircle,
   Wallet,
@@ -70,7 +75,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'upi'>('cash');
   const [notes, setNotes] = useState<string>('');
 
-  // Extract all existing customers from bills
+  // Extract all existing customers from bills + saved customer database (deduplicated space-insensitively)
   const existingCustomers = useMemo(() => {
     const map = new Map<
       string,
@@ -84,11 +89,25 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
       }
     >();
 
+    const storedCustomers = getStoredCustomers();
+    storedCustomers.forEach((sc) => {
+      const key = normalizeForSpaceInsensitiveSearch(sc.name);
+      if (!key || key === 'cashcustomer' || key === 'नकदग्राहक') return;
+      map.set(key, {
+        name: sc.name.trim(),
+        phone: sc.phone?.trim() || undefined,
+        totalDue: 0,
+        pendingBillsCount: 0,
+        totalBillsCount: 0,
+        lastDate: sc.updatedAt || sc.createdAt || new Date(0).toISOString(),
+      });
+    });
+
     bills.forEach((b) => {
-      const key = b.customerName.trim().toLowerCase();
+      const key = normalizeForSpaceInsensitiveSearch(b.customerName);
       if (!key) return;
       const existing = map.get(key) || {
-        name: b.customerName,
+        name: b.customerName.trim(),
         phone: b.customerPhone,
         totalDue: 0,
         pendingBillsCount: 0,
@@ -123,23 +142,29 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
     return list;
   }, [bills]);
 
-  // Filter customers based on search query
+  // Filter customers based on space-insensitive search query (rank prefix matches first)
   const filteredCustomers = useMemo(() => {
-    if (!customerSearchQuery.trim()) return existingCustomers;
-    const q = customerSearchQuery.toLowerCase().trim();
-    return existingCustomers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) || (c.phone && c.phone.includes(q))
+    const qNorm = normalizeForSpaceInsensitiveSearch(customerSearchQuery);
+    if (!qNorm) return existingCustomers;
+    const matched = existingCustomers.filter((c) =>
+      matchesSpaceInsensitive(customerSearchQuery, c.name, c.phone)
     );
+    matched.sort((a, b) => {
+      const aStarts = normalizeForSpaceInsensitiveSearch(a.name).startsWith(qNorm) ? 1 : 0;
+      const bStarts = normalizeForSpaceInsensitiveSearch(b.name).startsWith(qNorm) ? 1 : 0;
+      if (aStarts !== bStarts) return bStarts - aStarts;
+      if (b.totalDue !== a.totalDue) return b.totalDue - a.totalDue;
+      return new Date(b.lastDate).getTime() - new Date(a.lastDate).getTime();
+    });
+    return matched;
   }, [existingCustomers, customerSearchQuery]);
 
-  // Find all pending bills for selected customer
+  // Find all pending bills for selected customer (space-insensitive match)
   const customerPendingBills = useMemo(() => {
     if (!selectedCustomer) return [];
+    const targetNorm = normalizeForSpaceInsensitiveSearch(selectedCustomer.name);
     return bills.filter((b) => {
-      const matchesName =
-        b.customerName.trim().toLowerCase() ===
-        selectedCustomer.name.trim().toLowerCase();
+      const matchesName = normalizeForSpaceInsensitiveSearch(b.customerName) === targetNorm;
       const isUdhar = b.paymentMethod === 'udhar';
       const paid = b.paidAmount || (b.isUdharPaid ? b.totalAmount : 0);
       const remaining = Math.max(0, b.totalAmount - paid);

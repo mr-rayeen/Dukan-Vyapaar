@@ -1,8 +1,19 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bill, BillItem, PaymentMethod, Product, ShopSettings } from '../../types';
+import {
+  Bill,
+  BillingPreset,
+  BillingPresetItem,
+  BillItem,
+  PaymentMethod,
+  Product,
+  ShopSettings,
+} from '../../types';
 import { calculateItemTotal, decomposePieces, formatStock } from '../../utils/stockLogic';
+import { getStoredBillingPresets, saveStoredBillingPresets } from '../../utils/storage';
+import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { CustomerNameAutocomplete } from '../common/CustomerNameAutocomplete';
 import { generateUniqueId } from '../../utils/idGenerator';
 import { showToast } from '../common/ToastProvider';
 import confetti from 'canvas-confetti';
@@ -25,10 +36,18 @@ import {
   ShieldCheck,
   Calendar,
   FileText,
+  Gift,
+  Tag,
+  Shuffle,
+  Layers,
+  Clock,
+  Check,
+  RotateCcw,
 } from 'lucide-react';
 
 interface BillingScreenProps {
   products: Product[];
+  bills?: Bill[];
   settings: ShopSettings;
   lang: 'hi' | 'en';
   onSaveBill: (bill: Bill) => void;
@@ -38,6 +57,7 @@ interface BillingScreenProps {
 
 export const BillingScreen: React.FC<BillingScreenProps> = ({
   products,
+  bills,
   lang,
   onSaveBill,
   onOpenSuccessModal,
@@ -52,6 +72,35 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   const [cart, setCart] = useState<BillItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Track recently added product IDs so recently added items automatically float to the very top of the billing list
+  const [recentlyAddedIds, setRecentlyAddedIds] = useState<string[]>([]);
+
+  // Track which cart items have custom rate editor expanded (hidden by default!)
+  const [customRateOpenMap, setCustomRateOpenMap] = useState<Record<string, boolean>>({});
+
+  // Whole-Cart Scheme state (e.g. 20 ladi par 1 ladi free across entire cart!)
+  const [isCartSchemeOpen, setIsCartSchemeOpen] = useState<boolean>(false);
+  const [cartSchemeFreeQty, setCartSchemeFreeQty] = useState<number>(0);
+  const [cartSchemeFreeProductId, setCartSchemeFreeProductId] = useState<string>('');
+
+  // Custom Mix / Presets state
+  const [presets, setPresets] = useState<BillingPreset[]>(() => getStoredBillingPresets());
+  const [isPresetModalOpen, setIsPresetModalOpen] = useState<boolean>(false);
+  const [newPresetName, setNewPresetName] = useState<string>('');
+  const [newPresetMode, setNewPresetMode] = useState<'random_mix' | 'fixed_bundle'>('random_mix');
+  const [newPresetCategory, setNewPresetCategory] = useState<string>('all');
+  const [newPresetCount, setNewPresetCount] = useState<string>('12');
+  const [newPresetLadiEach, setNewPresetLadiEach] = useState<string>('1');
+  const [selectedBundleProductIds, setSelectedBundleProductIds] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    try {
+      saveStoredBillingPresets(presets);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [presets]);
 
   // Customer & Payment state
   const [customerName, setCustomerName] = useState('');
@@ -91,24 +140,6 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setErrorMessage(null);
   };
 
-  // Filter products for quick search
-  const filteredProducts = useMemo(() => {
-    let list = products;
-    if (selectedCategory !== 'all') {
-      list = list.filter((p) => p.category === selectedCategory);
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          (p.hindiName && p.hindiName.toLowerCase().includes(q)) ||
-          (p.barcode && p.barcode.includes(q))
-      );
-    }
-    return list;
-  }, [products, searchQuery, selectedCategory]);
-
   const categories = useMemo(() => {
     const set = new Set<string>();
     products.forEach((p) => {
@@ -117,7 +148,43 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     return Array.from(set);
   }, [products]);
 
-  // Add product to cart and automatically blank the search bar so user can search next item easily
+  // Filter products for quick search AND sort recently added items to the very top!
+  const filteredProducts = useMemo(() => {
+    let list = [...products];
+    if (selectedCategory !== 'all') {
+      list = list.filter((p) => p.category === selectedCategory);
+    }
+    if (searchQuery.trim()) {
+      list = list.filter((p) =>
+        matchesSpaceInsensitive(searchQuery, p.name, p.hindiName, p.category, p.barcode)
+      );
+    }
+
+    // Sort so recently added products appear at the very top (most recently added first)
+    if (recentlyAddedIds.length > 0) {
+      const recentRank = new Map<string, number>();
+      recentlyAddedIds.forEach((id, idx) => {
+        recentRank.set(id, idx);
+      });
+
+      list.sort((a, b) => {
+        const rankA = recentRank.has(a.id) ? recentRank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+        const rankB = recentRank.has(b.id) ? recentRank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
+        return 0;
+      });
+    }
+
+    return list;
+  }, [products, searchQuery, selectedCategory, recentlyAddedIds]);
+
+  const markProductRecentlyAdded = (productId: string) => {
+    setRecentlyAddedIds((prev) => [productId, ...prev.filter((id) => id !== productId)]);
+  };
+
+  // Add product to cart, move it to top of recent list, and blank the search bar
   const handleAddToCart = (product: Product) => {
     const existingIndex = cart.findIndex((item) => item.productId === product.id);
     if (existingIndex > -1) {
@@ -142,7 +209,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         type: 'info',
         title: lang === 'hi' ? 'कार्ट में मात्रा बढ़ाई गई' : 'Updated Qty in Cart',
         message: `${product.name} (${item.cartonQty > 0 ? `${item.cartonQty} Box + ` : ''}${newPieceQty} Ladi)`,
-        duration: 1500,
+        duration: 1400,
       });
     } else {
       const cartonQty = 0;
@@ -173,9 +240,17 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         type: 'info',
         title: lang === 'hi' ? 'बिल कार्ट में जोड़ा गया' : 'Added to Bill Cart',
         message: product.name,
-        duration: 1600,
+        duration: 1500,
       });
     }
+
+    // Default free product for whole-cart scheme if none selected yet
+    if (!cartSchemeFreeProductId) {
+      setCartSchemeFreeProductId(product.id);
+    }
+
+    // Move this item to the very top of the product list so the user can immediately tap +1 again!
+    markProductRecentlyAdded(product.id);
 
     // Automatically blank out the search query so user doesn't have to clear it manually
     if (searchQuery !== '') {
@@ -184,27 +259,40 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setErrorMessage(null);
   };
 
-  // Update Carton / Piece quantity for an item in cart
-  const handleUpdateItemQty = (
+  // Update Carton / Piece / Custom Prices for an item in cart
+  const handleUpdateCartItem = (
     productId: string,
-    cartonQty: number,
-    pieceQty: number
+    updates: {
+      cartonQty?: number;
+      pieceQty?: number;
+      cartonPrice?: number;
+      piecePrice?: number;
+    }
   ) => {
     const updated = cart.map((item) => {
       if (item.productId === productId) {
-        const safeCarton = Math.max(0, cartonQty);
-        const safePiece = Math.max(0, pieceQty);
+        const safeCarton =
+          updates.cartonQty !== undefined ? Math.max(0, updates.cartonQty) : item.cartonQty;
+        const safePiece =
+          updates.pieceQty !== undefined ? Math.max(0, updates.pieceQty) : item.pieceQty;
+        const safeCartonPrice =
+          updates.cartonPrice !== undefined ? Math.max(0, updates.cartonPrice) : item.cartonPrice;
+        const safePiecePrice =
+          updates.piecePrice !== undefined ? Math.max(0, updates.piecePrice) : item.piecePrice;
+
         const totalPieces = safeCarton * item.packSize + safePiece;
         const totalAmount = calculateItemTotal(
           safeCarton,
           safePiece,
-          item.cartonPrice,
-          item.piecePrice
+          safeCartonPrice,
+          safePiecePrice
         );
         return {
           ...item,
           cartonQty: safeCarton,
           pieceQty: safePiece,
+          cartonPrice: safeCartonPrice,
+          piecePrice: safePiecePrice,
           totalPieces,
           totalAmount,
         };
@@ -215,21 +303,462 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setErrorMessage(null);
   };
 
+  // Wrapper for simple qty updates
+  const handleUpdateItemQty = (productId: string, cartonQty: number, pieceQty: number) => {
+    handleUpdateCartItem(productId, { cartonQty, pieceQty });
+    markProductRecentlyAdded(productId);
+  };
+
   const handleRemoveFromCart = (productId: string) => {
     const removed = cart.find((item) => item.productId === productId);
     const nextCart = cart.filter((item) => item.productId !== productId);
     setCart(nextCart);
+    if (nextCart.length === 0) {
+      setCartSchemeFreeQty(0);
+      setIsCartSchemeOpen(false);
+    } else if (cartSchemeFreeProductId === productId) {
+      setCartSchemeFreeProductId(nextCart[0].productId);
+    }
     if (removed) {
       showToast({
         type: 'warning',
         title: lang === 'hi' ? 'कार्ट से आइटम हटाया गया' : 'Removed from Cart',
         message: removed.productName,
-        duration: 1600,
+        duration: 1500,
       });
     }
   };
 
-  // Validation: Check if any item exceeds available pieces in stock (Bypassed for Old Pad Bills!)
+  // Apply a Preset (Random Mix Box OR Fixed Custom Bundle) with 1 Click!
+  const handleApplyPreset = (preset: BillingPreset) => {
+    if (products.length === 0) {
+      showToast({
+        type: 'warning',
+        title: lang === 'hi' ? 'कोई सामान नहीं है' : 'No Products Available',
+        message:
+          lang === 'hi'
+            ? 'पहले स्टॉक टैब में सामान जोड़ें।'
+            : 'Please add products in the Inventory tab first.',
+      });
+      return;
+    }
+
+    if (preset.mode === 'random_mix') {
+      const ladiEach = Math.max(1, preset.pieceQtyPerItem || 1);
+      const countToPick = Math.max(1, preset.randomItemCount || 12);
+
+      // Filter eligible products by category and available stock (unless Old Pad mode)
+      let pool = products.filter((p) => {
+        if (preset.categoryFilter && preset.categoryFilter !== 'all') {
+          if (p.category !== preset.categoryFilter) return false;
+        }
+        if (!isOldPadBill && p.totalPieces < ladiEach) {
+          return false;
+        }
+        return true;
+      });
+
+      // Fallback: if category filter didn't match enough items, use all in-stock items
+      if (pool.length === 0 && preset.categoryFilter && preset.categoryFilter !== 'all') {
+        pool = products.filter((p) => isOldPadBill || p.totalPieces >= ladiEach);
+      }
+
+      if (pool.length === 0) {
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'स्टॉक उपलब्ध नहीं है' : 'No In-Stock Items Found',
+          message:
+            lang === 'hi'
+              ? 'मिक्स बॉक्स बनाने के लिए पर्याप्त स्टॉक वाले आइटम नहीं मिले।'
+              : 'Could not find products with enough stock for this mix preset.',
+        });
+        return;
+      }
+
+      // Shuffle pool randomly using Fisher-Yates
+      const shuffled = [...pool];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+
+      const selectedProducts = shuffled.slice(0, Math.min(countToPick, shuffled.length));
+      const updatedCart = [...cart];
+      const addedIds: string[] = [];
+
+      selectedProducts.forEach((product) => {
+        addedIds.push(product.id);
+        const existingIdx = updatedCart.findIndex((c) => c.productId === product.id);
+        if (existingIdx > -1) {
+          const item = updatedCart[existingIdx];
+          const nextPieceQty = item.pieceQty + ladiEach;
+          updatedCart[existingIdx] = {
+            ...item,
+            pieceQty: nextPieceQty,
+            totalPieces: item.cartonQty * item.packSize + nextPieceQty,
+            totalAmount: calculateItemTotal(
+              item.cartonQty,
+              nextPieceQty,
+              item.cartonPrice,
+              item.piecePrice
+            ),
+          };
+        } else {
+          updatedCart.push({
+            productId: product.id,
+            productName: product.name,
+            packSize: product.packSize,
+            cartonQty: 0,
+            pieceQty: ladiEach,
+            totalPieces: ladiEach,
+            cartonPrice: product.salePriceCarton,
+            piecePrice: product.salePricePiece,
+            totalAmount: calculateItemTotal(
+              0,
+              ladiEach,
+              product.salePriceCarton,
+              product.salePricePiece
+            ),
+          });
+        }
+      });
+
+      setCart(updatedCart);
+      if (!cartSchemeFreeProductId && selectedProducts.length > 0) {
+        setCartSchemeFreeProductId(selectedProducts[0].id);
+      }
+      setRecentlyAddedIds((prev) => [
+        ...addedIds,
+        ...prev.filter((id) => !addedIds.includes(id)),
+      ]);
+      setErrorMessage(null);
+
+      const totalAddedLadi = selectedProducts.length * ladiEach;
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `✨ "${preset.name}" कार्ट में जुड़ गया!`
+            : `✨ Applied "${preset.name}"!`,
+        message:
+          lang === 'hi'
+            ? `${selectedProducts.length} आइटम (कुल ${totalAddedLadi} लड़ी) रैंडमली कार्ट में जोड़ दी गईं।`
+            : `Randomly added ${selectedProducts.length} items (Total ${totalAddedLadi} Ladi) to cart.`,
+        duration: 2400,
+      });
+      return;
+    }
+
+    // Fixed bundle preset
+    if (preset.mode === 'fixed_bundle' && preset.fixedItems && preset.fixedItems.length > 0) {
+      const updatedCart = [...cart];
+      const addedIds: string[] = [];
+      let addedCount = 0;
+      let totalAddedLadi = 0;
+
+      preset.fixedItems.forEach((bundleItem) => {
+        const product = products.find((p) => p.id === bundleItem.productId);
+        if (!product) return;
+        const reqPieces = bundleItem.cartonQty * product.packSize + bundleItem.pieceQty;
+        if (!isOldPadBill && product.totalPieces < reqPieces) return;
+
+        addedCount++;
+        totalAddedLadi += reqPieces;
+        addedIds.push(product.id);
+        const existingIdx = updatedCart.findIndex((c) => c.productId === product.id);
+        if (existingIdx > -1) {
+          const item = updatedCart[existingIdx];
+          const nextCarton = item.cartonQty + bundleItem.cartonQty;
+          const nextPiece = item.pieceQty + bundleItem.pieceQty;
+          updatedCart[existingIdx] = {
+            ...item,
+            cartonQty: nextCarton,
+            pieceQty: nextPiece,
+            totalPieces: nextCarton * item.packSize + nextPiece,
+            totalAmount: calculateItemTotal(
+              nextCarton,
+              nextPiece,
+              item.cartonPrice,
+              item.piecePrice
+            ),
+          };
+        } else {
+          updatedCart.push({
+            productId: product.id,
+            productName: product.name,
+            packSize: product.packSize,
+            cartonQty: bundleItem.cartonQty,
+            pieceQty: bundleItem.pieceQty,
+            totalPieces: bundleItem.cartonQty * product.packSize + bundleItem.pieceQty,
+            cartonPrice: product.salePriceCarton,
+            piecePrice: product.salePricePiece,
+            totalAmount: calculateItemTotal(
+              bundleItem.cartonQty,
+              bundleItem.pieceQty,
+              product.salePriceCarton,
+              product.salePricePiece
+            ),
+          });
+        }
+      });
+
+      if (addedCount === 0) {
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'प्रीसेट आइटम स्टॉक में नहीं हैं' : 'Preset Items Out of Stock',
+          message:
+            lang === 'hi'
+              ? 'इस प्रीसेट के आइटम्स का पर्याप्त स्टॉक उपलब्ध नहीं है।'
+              : 'Items in this preset do not have enough stock.',
+        });
+        return;
+      }
+
+      setCart(updatedCart);
+      if (!cartSchemeFreeProductId && addedIds.length > 0) {
+        setCartSchemeFreeProductId(addedIds[0]);
+      }
+      setRecentlyAddedIds((prev) => [
+        ...addedIds,
+        ...prev.filter((id) => !addedIds.includes(id)),
+      ]);
+      setErrorMessage(null);
+
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `✨ "${preset.name}" कार्ट में जुड़ गया!`
+            : `✨ Applied "${preset.name}"!`,
+        message:
+          lang === 'hi'
+            ? `${addedCount} आइटम (कुल ${totalAddedLadi} लड़ी) कार्ट में जोड़ दिए गए।`
+            : `Added ${addedCount} preset items (Total ${totalAddedLadi} Ladi) to cart.`,
+        duration: 2200,
+      });
+    }
+  };
+
+  // Save current cart as a quick Fixed Bundle Preset
+  const handleSaveCurrentCartAsPreset = () => {
+    if (cart.length === 0) return;
+    const totalLadi = cart.reduce((acc, c) => acc + c.cartonQty * c.packSize + c.pieceQty, 0);
+    const defaultName =
+      lang === 'hi'
+        ? `मिक्स पैक (${totalLadi} लड़ी)`
+        : `Custom Mix (${totalLadi} Ladi)`;
+    const presetItems: BillingPresetItem[] = cart.map((c) => ({
+      productId: c.productId,
+      cartonQty: c.cartonQty,
+      pieceQty: c.pieceQty,
+    }));
+
+    const newPreset: BillingPreset = {
+      id: generateUniqueId('preset'),
+      name: newPresetName.trim() || defaultName,
+      mode: 'fixed_bundle',
+      fixedItems: presetItems,
+      createdAt: new Date().toISOString(),
+    };
+
+    setPresets((prev) => [newPreset, ...prev]);
+    setNewPresetName('');
+    showToast({
+      type: 'success',
+      title: lang === 'hi' ? 'नया प्रीसेट सेव हो गया!' : 'Custom Preset Saved!',
+      message: `"${newPreset.name}" (${cart.length} items • ${totalLadi} Ladi)`,
+    });
+  };
+
+  // Live Ladi Count while creating a Preset in the Modal!
+  const presetModalLiveStats = useMemo(() => {
+    if (newPresetMode === 'random_mix') {
+      const count = Math.max(0, parseInt(newPresetCount) || 0);
+      const ladiEach = Math.max(0, parseInt(newPresetLadiEach) || 0);
+      return {
+        selectedItemsCount: count,
+        totalLadiCount: count * ladiEach,
+        categoryBreakdown:
+          newPresetCategory === 'all'
+            ? lang === 'hi'
+              ? 'सभी कैटेगरी मिक्स'
+              : 'All Categories Mix'
+            : newPresetCategory,
+      };
+    }
+
+    // Fixed bundle live count
+    let selectedItemsCount = 0;
+    let totalLadiCount = 0;
+    const catMap = new Map<string, number>();
+
+    Object.entries(selectedBundleProductIds).forEach(([prodId, qty]) => {
+      if (qty > 0) {
+        selectedItemsCount += 1;
+        totalLadiCount += qty;
+        const prod = products.find((p) => p.id === prodId);
+        const cat = prod?.category || (lang === 'hi' ? 'अन्य' : 'General');
+        catMap.set(cat, (catMap.get(cat) || 0) + qty);
+      }
+    });
+
+    const catSummary = Array.from(catMap.entries())
+      .map(([cat, ladi]) => `${cat}: ${ladi} Ladi`)
+      .join(' • ');
+
+    return {
+      selectedItemsCount,
+      totalLadiCount,
+      categoryBreakdown: catSummary,
+    };
+  }, [
+    newPresetMode,
+    newPresetCount,
+    newPresetLadiEach,
+    newPresetCategory,
+    selectedBundleProductIds,
+    products,
+    lang,
+  ]);
+
+  // Create a new Custom Preset from the Preset Modal
+  const handleCreateCustomPreset = () => {
+    if (!newPresetName.trim()) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'प्रीसेट का नाम लिखें' : 'Preset Name Required',
+        message:
+          lang === 'hi'
+            ? 'कृपया प्रीसेट का नाम लिखें (जैसे: 1 Box Mix Namkeen)।'
+            : 'Please enter a name for the preset (e.g. 1 Box Mix Namkeen).',
+      });
+      return;
+    }
+
+    if (newPresetMode === 'random_mix') {
+      const count = Math.max(1, parseInt(newPresetCount) || 10);
+      const ladiEach = Math.max(1, parseInt(newPresetLadiEach) || 1);
+      const created: BillingPreset = {
+        id: generateUniqueId('preset'),
+        name: newPresetName.trim(),
+        mode: 'random_mix',
+        categoryFilter: newPresetCategory,
+        randomItemCount: count,
+        pieceQtyPerItem: ladiEach,
+        createdAt: new Date().toISOString(),
+      };
+      setPresets((prev) => [created, ...prev]);
+      setNewPresetName('');
+      setIsPresetModalOpen(false);
+      showToast({
+        type: 'success',
+        title: lang === 'hi' ? 'मिक्स प्रीसेट बन गया!' : 'Random Mix Preset Created!',
+        message: `${created.name} (कुल ${count * ladiEach} लड़ी)`,
+      });
+      return;
+    }
+
+    // Fixed bundle creation
+    const fixedItems: BillingPresetItem[] = Object.entries(selectedBundleProductIds)
+      .filter(([, qty]) => qty > 0)
+      .map(([productId, pieceQty]) => ({
+        productId,
+        cartonQty: 0,
+        pieceQty,
+      }));
+
+    if (fixedItems.length === 0) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'कम से कम 1 आइटम चुनें' : 'Select at least 1 product',
+        message:
+          lang === 'hi'
+            ? 'प्रीसेट बनाने के लिए लिस्ट से आइटम चुनें।'
+            : 'Please pick products from the list to include in this preset.',
+      });
+      return;
+    }
+
+    const totalLadi = fixedItems.reduce((acc, it) => acc + it.pieceQty, 0);
+    const created: BillingPreset = {
+      id: generateUniqueId('preset'),
+      name: newPresetName.trim(),
+      mode: 'fixed_bundle',
+      fixedItems,
+      createdAt: new Date().toISOString(),
+    };
+    setPresets((prev) => [created, ...prev]);
+    setNewPresetName('');
+    setSelectedBundleProductIds({});
+    setIsPresetModalOpen(false);
+    showToast({
+      type: 'success',
+      title: lang === 'hi' ? 'फिक्स्ड प्रीसेट सेव हो गया!' : 'Fixed Bundle Preset Created!',
+      message: `${created.name} (${fixedItems.length} items • कुल ${totalLadi} लड़ी)`,
+    });
+  };
+
+  const handleDeletePreset = (presetId: string) => {
+    setPresets((prev) => prev.filter((p) => p.id !== presetId));
+    showToast({
+      type: 'warning',
+      title: lang === 'hi' ? 'प्रीसेट हटाया गया' : 'Preset Removed',
+      message: lang === 'hi' ? 'कस्टम प्रीसेट डिलीट कर दिया गया।' : 'Custom preset deleted.',
+      duration: 1500,
+    });
+  };
+
+  // Calculations: Total Billed Ladi, Category-wise Ladi Count, and Whole-Cart Scheme Free Ladi
+  const totalCartBoxes = useMemo(
+    () => cart.reduce((acc, item) => acc + item.cartonQty, 0),
+    [cart]
+  );
+  const totalCartLooseLadi = useMemo(
+    () => cart.reduce((acc, item) => acc + item.pieceQty, 0),
+    [cart]
+  );
+
+  // Total Billed Ladi across entire cart (including boxes converted to ladi + loose ladi)
+  const totalCartBilledLadi = useMemo(
+    () => cart.reduce((acc, item) => acc + (item.cartonQty * item.packSize + item.pieceQty), 0),
+    [cart]
+  );
+
+  // Total Ladi including Whole-Cart Scheme Free Ladi
+  const totalCartOutLadi = useMemo(
+    () => totalCartBilledLadi + (cartSchemeFreeQty || 0),
+    [totalCartBilledLadi, cartSchemeFreeQty]
+  );
+
+  // Category-wise Ladi & Box Breakdown in Cart!
+  const cartCategoryBreakdown = useMemo(() => {
+    const map = new Map<
+      string,
+      { category: string; totalLadi: number; boxes: number; looseLadi: number; itemCount: number }
+    >();
+
+    cart.forEach((item) => {
+      const prod = products.find((p) => p.id === item.productId);
+      const cat = prod?.category || (lang === 'hi' ? 'अन्य (General)' : 'General');
+      const itemTotalLadi = item.cartonQty * item.packSize + item.pieceQty;
+      const existing = map.get(cat) || {
+        category: cat,
+        totalLadi: 0,
+        boxes: 0,
+        looseLadi: 0,
+        itemCount: 0,
+      };
+      existing.totalLadi += itemTotalLadi;
+      existing.boxes += item.cartonQty;
+      existing.looseLadi += item.pieceQty;
+      existing.itemCount += 1;
+      map.set(cat, existing);
+    });
+
+    return Array.from(map.values());
+  }, [cart, products, lang]);
+
+  // Validation: Check if any item (plus whole-cart scheme free product if chosen) exceeds available stock
   const stockValidation = useMemo(() => {
     if (isOldPadBill) {
       return { isValid: true };
@@ -237,7 +766,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     for (const item of cart) {
       const product = products.find((p) => p.id === item.productId);
       if (!product) continue;
-      const requiredPieces = item.cartonQty * item.packSize + item.pieceQty;
+      const extraSchemeFree =
+        cartSchemeFreeQty > 0 && cartSchemeFreeProductId === item.productId
+          ? cartSchemeFreeQty
+          : 0;
+      const requiredPieces =
+        item.cartonQty * item.packSize + item.pieceQty + extraSchemeFree;
       if (requiredPieces > product.totalPieces) {
         const availableFormatted = formatStock(product.totalPieces, product.packSize, lang);
         return {
@@ -249,10 +783,29 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         };
       }
     }
-    return { isValid: true };
-  }, [cart, products, lang, isOldPadBill]);
 
-  // Calculations
+    // Also check if free product is NOT in cart items
+    if (
+      cartSchemeFreeQty > 0 &&
+      cartSchemeFreeProductId &&
+      !cart.some((c) => c.productId === cartSchemeFreeProductId)
+    ) {
+      const freeProd = products.find((p) => p.id === cartSchemeFreeProductId);
+      if (freeProd && cartSchemeFreeQty > freeProd.totalPieces) {
+        const availableFormatted = formatStock(freeProd.totalPieces, freeProd.packSize, lang);
+        return {
+          isValid: false,
+          failedItem: freeProd.name,
+          requiredPieces: cartSchemeFreeQty,
+          availablePieces: freeProd.totalPieces,
+          availableFormatted,
+        };
+      }
+    }
+
+    return { isValid: true };
+  }, [cart, products, lang, isOldPadBill, cartSchemeFreeQty, cartSchemeFreeProductId]);
+
   const subtotal = useMemo(() => {
     return cart.reduce((acc, item) => acc + item.totalAmount, 0);
   }, [cart]);
@@ -275,17 +828,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     return Math.max(0, effectivePadTotal - parsedAlreadyPaid);
   }, [effectivePadTotal, parsedAlreadyPaid]);
 
-  const totalCartBoxes = useMemo(
-    () => cart.reduce((acc, item) => acc + item.cartonQty, 0),
-    [cart]
-  );
-  const totalCartLooseLadi = useMemo(
-    () => cart.reduce((acc, item) => acc + item.pieceQty, 0),
-    [cart]
-  );
+  // Helper to get total Ladi for a preset chip
+  const getPresetTotalLadi = (preset: BillingPreset): number => {
+    if (preset.mode === 'random_mix') {
+      return (preset.randomItemCount || 12) * (preset.pieceQtyPerItem || 1);
+    }
+    return (preset.fixedItems || []).reduce((acc, it) => {
+      const prod = products.find((p) => p.id === it.productId);
+      const packSize = prod ? prod.packSize : 1;
+      return acc + it.cartonQty * packSize + it.pieceQty;
+    }, 0);
+  };
 
   // Submit and Save Bill (Works for both Normal Bills & Old Pad Udhar Bills)
   const handleSubmitBill = () => {
+    const chosenFreeProd = products.find((p) => p.id === cartSchemeFreeProductId);
+
     // Special flow if Old Pad Udhar Mode is active
     if (isOldPadBill) {
       if (!customerName.trim()) {
@@ -345,7 +903,6 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         return;
       }
 
-      // Build items: either selected cart items OR a synthetic Pad Bill summary item
       const finalItems: BillItem[] =
         cart.length > 0
           ? [...cart]
@@ -367,7 +924,6 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
               },
             ];
 
-      // Construct createdAt from chosen padBillDate (or current ISO if today)
       let createdIso = new Date().toISOString();
       if (padBillDate) {
         const todayKey = `${new Date().getFullYear()}-${String(
@@ -412,6 +968,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         subtotal: cart.length > 0 ? subtotal : effectivePadTotal,
         discount: cart.length > 0 ? discount || 0 : 0,
         totalAmount: effectivePadTotal,
+        cartSchemeFreeQty: cartSchemeFreeQty > 0 ? cartSchemeFreeQty : undefined,
+        cartSchemeFreeProductId:
+          cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.id : undefined,
+        cartSchemeFreeProductName:
+          cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
         paidAmount: parsedAlreadyPaid,
         payments: initialPayments,
         paymentMethod: 'udhar',
@@ -436,6 +997,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
       // Reset form
       setCart([]);
+      setCustomRateOpenMap({});
+      setCartSchemeFreeQty(0);
+      setIsCartSchemeOpen(false);
       setCustomerName('');
       setCustomerPhone('');
       setDiscount(0);
@@ -504,6 +1068,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       subtotal,
       discount: discount || 0,
       totalAmount: grandTotal,
+      cartSchemeFreeQty: cartSchemeFreeQty > 0 ? cartSchemeFreeQty : undefined,
+      cartSchemeFreeProductId:
+        cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.id : undefined,
+      cartSchemeFreeProductName:
+        cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
       paymentMethod,
       isUdharPaid: paymentMethod !== 'udhar',
       createdAt: new Date().toISOString(),
@@ -524,6 +1093,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
     // Reset Form & Close Floating Cart Drawer
     setCart([]);
+    setCustomRateOpenMap({});
+    setCartSchemeFreeQty(0);
+    setIsCartSchemeOpen(false);
     setCustomerName('');
     setCustomerPhone('');
     setDiscount(0);
@@ -571,6 +1143,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
             <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
               {cart.length}
             </span>
+            {totalCartBilledLadi > 0 && (
+              <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                ({totalCartBilledLadi}L{cartSchemeFreeQty > 0 ? `+${cartSchemeFreeQty}` : ''})
+              </span>
+            )}
           </button>
         </div>
 
@@ -640,21 +1217,27 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
             {/* Customer Name & Phone */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div className="relative">
-                <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  placeholder={
-                    lang === 'hi' ? 'ग्राहक का नाम (ज़रूरी) *' : 'Customer Name (Required) *'
+              <CustomerNameAutocomplete
+                value={customerName}
+                onChange={(val) => {
+                  setCustomerName(val);
+                  setErrorMessage(null);
+                }}
+                onSelectCustomer={(cust) => {
+                  setCustomerName(cust.name);
+                  if (cust.phone && !customerPhone.trim()) {
+                    setCustomerPhone(cust.phone);
                   }
-                  value={customerName}
-                  onChange={(e) => {
-                    setCustomerName(e.target.value);
-                    setErrorMessage(null);
-                  }}
-                  className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl pl-8 pr-2.5 py-2 text-xs font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
-                />
-              </div>
+                  setErrorMessage(null);
+                }}
+                placeholder={
+                  lang === 'hi' ? 'ग्राहक का नाम (ज़रूरी) *' : 'Customer Name (Required) *'
+                }
+                lang={lang}
+                bills={bills}
+                iconClassName="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"
+                inputClassName="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl pl-8 pr-6 py-2 text-xs font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+              />
               <div className="relative">
                 <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                 <input
@@ -698,8 +1281,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 <div>
                   <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 block">
                     {lang === 'hi'
-                      ? `नीचे लिस्ट से ${cart.length} सामान चुने गए हैं (स्टॉक नहीं कटेगा)`
-                      : `${cart.length} items selected from list below (No stock cut)`}
+                      ? `नीचे लिस्ट से ${cart.length} सामान (${totalCartBilledLadi} लड़ी) चुने गए हैं (स्टॉक नहीं कटेगा)`
+                      : `${cart.length} items (${totalCartBilledLadi} Ladi) selected from list below (No stock cut)`}
                   </span>
                   <span className="text-sm font-black text-slate-900 dark:text-white">
                     {lang === 'hi' ? 'कुल पैड बिल:' : 'Total Pad Bill:'} ₹
@@ -856,7 +1439,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Product Catalog / Quick Add to Cart Search */}
+      {/* Product Catalog / Quick Presets & Quick Add to Cart Search */}
       <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 shadow-2xs space-y-2.5">
         {isOldPadBill && (
           <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60">
@@ -865,6 +1448,66 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
               : '💡 Optional: Pick products below if you want item names on the Pad Bill (0-stock items allowed, stock will not decrease):'}
           </div>
         )}
+
+        {/* Quick Mix & Custom Presets Bar (1-Tap Mix Namkeen Box & Custom Bundles) */}
+        <div className="bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/80 rounded-xl p-2 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-violet-800 dark:text-violet-300 flex items-center gap-1">
+              <Shuffle className="w-3 h-3 text-violet-600 dark:text-violet-400" />
+              <span>
+                {lang === 'hi'
+                  ? '1-Click मिक्स बॉक्स / कस्टम प्रीसेट (Presets)'
+                  : '1-Click Mix Box & Custom Presets'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsPresetModalOpen(true)}
+              className="px-2 py-0.5 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-extrabold flex items-center gap-1 transition active:scale-95"
+            >
+              <Plus className="w-3 h-3" />
+              <span>{lang === 'hi' ? 'नया प्रीसेट' : 'New Preset'}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {presets.map((preset) => {
+              const presetTotalLadi = getPresetTotalLadi(preset);
+              return (
+                <div
+                  key={preset.id}
+                  className="inline-flex items-center rounded-lg bg-white dark:bg-slate-900 border border-violet-300 dark:border-violet-700/80 shadow-2xs shrink-0 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPreset(preset)}
+                    className="px-2.5 py-1.5 text-[11px] font-extrabold text-violet-900 dark:text-violet-200 hover:bg-violet-100/60 dark:hover:bg-violet-900/40 flex items-center gap-1.5 transition active:scale-95"
+                  >
+                    {preset.mode === 'random_mix' ? (
+                      <Shuffle className="w-3 h-3 text-violet-600 dark:text-violet-400 shrink-0" />
+                    ) : (
+                      <Layers className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
+                    <span>{preset.name}</span>
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 font-black">
+                      {presetTotalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                    </span>
+                  </button>
+                  {presets.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePreset(preset.id)}
+                      title={lang === 'hi' ? 'प्रीसेट हटाएं' : 'Delete preset'}
+                      className="px-1.5 py-1.5 text-slate-400 hover:text-rose-600 border-l border-violet-100 dark:border-slate-800 transition"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
         {/* Search Input (Auto-blanks on item add!) */}
         <div className="relative">
@@ -923,7 +1566,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
           </div>
         )}
 
-        {/* Products Quick List */}
+        {/* Products Quick List (Recently added items automatically float to the top!) */}
         {filteredProducts.length === 0 ? (
           <div className="p-8 text-center bg-slate-50 dark:bg-slate-900/50 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl space-y-2">
             <Package className="w-8 h-8 mx-auto text-slate-400" />
@@ -942,12 +1585,13 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
             {filteredProducts.map((product) => {
               const cartItem = cart.find((item) => item.productId === product.id);
               const isInCart = Boolean(cartItem);
+              const isRecent = recentlyAddedIds[0] === product.id;
+              const isInRecentList = recentlyAddedIds.includes(product.id);
               const { cartons, loosePieces } = decomposePieces(
                 product.totalPieces,
                 product.packSize
               );
               const isOutOfStock = product.totalPieces <= 0;
-              // Allow adding out-of-stock products when in Old Pad Udhar mode!
               const disableAddButton = isOutOfStock && !isOldPadBill;
 
               return (
@@ -966,6 +1610,18 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       <h5 className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
                         {product.name}
                       </h5>
+                      {isInRecentList && (
+                        <span
+                          className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded flex items-center gap-0.5 ${
+                            isRecent
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300'
+                          }`}
+                        >
+                          <Clock className="w-2.5 h-2.5" />
+                          <span>{lang === 'hi' ? 'हाल ही में जोड़ा' : 'Recent'}</span>
+                        </span>
+                      )}
                       {cartItem && (
                         <button
                           type="button"
@@ -1001,29 +1657,387 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={disableAddButton}
-                    onClick={() => handleAddToCart(product)}
-                    className={`px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 transition active:scale-95 ${
-                      disableAddButton
-                        ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                        : isInCart
-                        ? isOldPadBill
-                          ? 'bg-amber-600 text-white shadow-2xs'
-                          : 'bg-emerald-600 text-white shadow-2xs'
-                        : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-white hover:border-emerald-500'
-                    }`}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{isInCart ? (lang === 'hi' ? 'और जोड़ें' : 'Add +1') : lang === 'hi' ? 'जोड़ें' : 'Add'}</span>
-                  </button>
+                  {/* Quick Inline Controls if item is already in cart, or single Add button */}
+                  {cartItem ? (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (cartItem.pieceQty > 1 || cartItem.cartonQty > 0) {
+                            handleUpdateItemQty(
+                              product.id,
+                              cartItem.cartonQty,
+                              Math.max(0, cartItem.pieceQty - 1)
+                            );
+                          } else {
+                            handleRemoveFromCart(product.id);
+                          }
+                        }}
+                        className="w-7 h-8 rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 font-black text-slate-700 dark:text-slate-200 flex items-center justify-center text-xs active:scale-95"
+                      >
+                        -
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disableAddButton}
+                        onClick={() => handleAddToCart(product)}
+                        className={`px-2.5 py-2 rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 transition active:scale-95 ${
+                          isOldPadBill
+                            ? 'bg-amber-600 text-white shadow-2xs'
+                            : 'bg-emerald-600 text-white shadow-2xs'
+                        }`}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{lang === 'hi' ? 'और जोड़ें' : 'Add +1'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={disableAddButton}
+                      onClick={() => handleAddToCart(product)}
+                      className={`px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 transition active:scale-95 ${
+                        disableAddButton
+                          ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                          : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-white hover:border-emerald-500'
+                      }`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{lang === 'hi' ? 'जोड़ें' : 'Add'}</span>
+                    </button>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* Modal for Creating Custom Mix Box / Fixed Bundle Preset with LIVE Total Ladi Counter! */}
+      <AnimatePresence>
+        {isPresetModalOpen && (
+          <div
+            onClick={() => setIsPresetModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          >
+            <motion.div
+              onClick={(e) => e.stopPropagation()}
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[88vh]"
+            >
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-violet-50/60 dark:bg-violet-950/30">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-violet-600 text-white flex items-center justify-center">
+                    <Shuffle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-black text-slate-900 dark:text-white">
+                      {lang === 'hi'
+                        ? 'नया कस्टम मिक्स / प्रीसेट बनाएं'
+                        : 'Create Custom Mix / Preset'}
+                    </h3>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                      {lang === 'hi'
+                        ? '1 क्लिक में मिक्स नमकीन बॉक्स या फिक्स पैक कार्ट में जोड़ें'
+                        : 'Add a mix box or fixed bundle to cart in 1 click'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPresetModalOpen(false)}
+                  className="p-1.5 rounded-full bg-white dark:bg-slate-800 text-slate-500 hover:text-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* LIVE LADI COUNT BANNER inside Preset Creation Modal */}
+              <div className="px-4 py-2.5 bg-violet-600 text-white flex items-center justify-between gap-2 shadow-2xs shrink-0">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-violet-200 block">
+                    {lang === 'hi' ? 'प्रीसेट में कुल लड़ी (Total Ladi Count)' : 'Preset Total Ladi'}
+                  </span>
+                  <span className="text-xs font-extrabold text-white/95">
+                    {presetModalLiveStats.selectedItemsCount}{' '}
+                    {lang === 'hi' ? 'आइटम चुने गए' : 'Items Selected'}
+                    {presetModalLiveStats.categoryBreakdown
+                      ? ` • ${presetModalLiveStats.categoryBreakdown}`
+                      : ''}
+                  </span>
+                </div>
+                <div className="px-3 py-1 rounded-xl bg-white text-violet-900 font-black text-sm shrink-0 shadow-2xs">
+                  {presetModalLiveStats.totalLadiCount} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                </div>
+              </div>
+
+              <div className="p-4 overflow-y-auto space-y-3 flex-1">
+                {/* Preset Name */}
+                <div>
+                  <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
+                    {lang === 'hi' ? 'प्रीसेट का नाम *' : 'Preset Name *'}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={
+                      lang === 'hi'
+                        ? 'जैसे: 1 Box Mix Namkeen (20 लड़ी)'
+                        : 'e.g. 1 Box Mix Namkeen (20 Ladi)'
+                    }
+                    value={newPresetName}
+                    onChange={(e) => setNewPresetName(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+
+                {/* Preset Type Switcher */}
+                <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setNewPresetMode('random_mix')}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
+                      newPresetMode === 'random_mix'
+                        ? 'bg-violet-600 text-white shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>{lang === 'hi' ? 'रैंडम मिक्स (1-1 लड़ी)' : 'Random Mix Box'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewPresetMode('fixed_bundle')}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
+                      newPresetMode === 'fixed_bundle'
+                        ? 'bg-violet-600 text-white shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{lang === 'hi' ? 'फिक्स आइटम चुनें' : 'Pick Fixed Items'}</span>
+                  </button>
+                </div>
+
+                {newPresetMode === 'random_mix' ? (
+                  <div className="space-y-3 bg-violet-50/50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-800/60 rounded-xl p-3">
+                    <div>
+                      <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
+                        {lang === 'hi'
+                          ? 'किस कैटेगरी से मिक्स करना है?'
+                          : 'Which Category to Mix From?'}
+                      </label>
+                      <select
+                        value={newPresetCategory}
+                        onChange={(e) => setNewPresetCategory(e.target.value)}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-violet-500"
+                      >
+                        <option value="all">
+                          {lang === 'hi' ? 'सभी सामान (All Products)' : 'All Products'}
+                        </option>
+                        {categories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
+                          {lang === 'hi'
+                            ? 'कितने अलग आइटम? (Count)'
+                            : 'How many random items?'}
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          value={newPresetCount}
+                          onChange={(e) => setNewPresetCount(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-black text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 block mb-1">
+                          {lang === 'hi' ? 'हर आइटम की कितनी लड़ी?' : 'Ladi per item'}
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="50"
+                          value={newPresetLadiEach}
+                          onChange={(e) => setNewPresetLadiEach(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-black text-slate-900 dark:text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800 flex items-center justify-between text-xs font-black">
+                      <span className="text-slate-600 dark:text-slate-300">
+                        {lang === 'hi' ? 'कुल लड़ी बनेंगी:' : 'Total Ladi in Preset:'}
+                      </span>
+                      <span className="text-violet-700 dark:text-violet-300 text-sm">
+                        {presetModalLiveStats.totalLadiCount} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                        {lang === 'hi'
+                          ? 'आइटम चुनें और लड़ी संख्या भरें:'
+                          : 'Select Products & Ladi Qty:'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allMap: Record<string, number> = {};
+                            products.forEach((p) => {
+                              allMap[p.id] = 1;
+                            });
+                            setSelectedBundleProductIds(allMap);
+                          }}
+                          className="text-[10px] font-extrabold text-violet-600 dark:text-violet-400 hover:underline"
+                        >
+                          {lang === 'hi' ? 'सबकी 1-1 लड़ी चुनें' : 'Select 1 Ladi All'}
+                        </button>
+                        {presetModalLiveStats.totalLadiCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBundleProductIds({})}
+                            className="text-[10px] font-extrabold text-rose-600 hover:underline"
+                          >
+                            {lang === 'hi' ? 'रीसेट' : 'Clear'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 border border-slate-200 dark:border-slate-800 rounded-xl p-2">
+                      {products.map((p) => {
+                        const qty = selectedBundleProductIds[p.id] || 0;
+                        const isSelected = qty > 0;
+                        return (
+                          <div
+                            key={p.id}
+                            className={`p-2 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                              isSelected
+                                ? 'bg-violet-50/70 dark:bg-violet-950/40 border-violet-400'
+                                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedBundleProductIds((prev) => ({
+                                  ...prev,
+                                  [p.id]: isSelected ? 0 : 1,
+                                }))
+                              }
+                              className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                            >
+                              <div
+                                className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 ${
+                                  isSelected
+                                    ? 'bg-violet-600 border-violet-600 text-white'
+                                    : 'border-slate-400'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3 h-3" />}
+                              </div>
+                              <div className="min-w-0">
+                                <span className="font-bold text-slate-800 dark:text-slate-100 truncate block">
+                                  {p.name}
+                                </span>
+                                <span className="text-[9px] text-slate-500 dark:text-slate-400 font-semibold">
+                                  {p.category} • ₹{p.salePricePiece}/Ladi
+                                </span>
+                              </div>
+                            </button>
+
+                            {isSelected && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedBundleProductIds((prev) => ({
+                                      ...prev,
+                                      [p.id]: Math.max(0, qty - 1),
+                                    }))
+                                  }
+                                  className="w-6 h-6 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-black text-xs flex items-center justify-center"
+                                >
+                                  -
+                                </button>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={qty}
+                                  onChange={(e) =>
+                                    setSelectedBundleProductIds((prev) => ({
+                                      ...prev,
+                                      [p.id]: Math.max(0, parseInt(e.target.value) || 0),
+                                    }))
+                                  }
+                                  className="w-11 bg-white dark:bg-slate-900 border border-violet-300 dark:border-violet-700 rounded px-1 py-0.5 text-center font-black text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedBundleProductIds((prev) => ({
+                                      ...prev,
+                                      [p.id]: qty + 1,
+                                    }))
+                                  }
+                                  className="w-6 h-6 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-black text-xs flex items-center justify-center"
+                                >
+                                  +
+                                </button>
+                                <span className="text-[10px] font-bold text-slate-500">Ladi</span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                  {lang === 'hi' ? 'कुल लड़ी:' : 'Total:'}{' '}
+                  <span className="text-violet-600 dark:text-violet-400 font-black">
+                    {presetModalLiveStats.totalLadiCount} Ladi
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsPresetModalOpen(false)}
+                    className="px-3 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-200/60"
+                  >
+                    {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateCustomPreset}
+                    className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-black shadow-sm transition active:scale-95"
+                  >
+                    {lang === 'hi'
+                      ? `प्रीसेट सेव करें (${presetModalLiveStats.totalLadiCount} लड़ी)`
+                      : `Save Preset (${presetModalLiveStats.totalLadiCount} Ladi)`}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* PORTAL: Sleek Floating Cart Pill & Bottom Sheet Drawer (Never trapped by parent motion transform) */}
       {typeof document !== 'undefined' &&
@@ -1058,17 +2072,18 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       </div>
                       <div className="text-left min-w-0">
                         <div className="text-xs font-black truncate">
-                          {isOldPadBill
-                            ? lang === 'hi'
-                              ? `${cart.length} आइटम (पैड बिल • No Stock Cut)`
-                              : `${cart.length} Items (Pad Bill • No Cut)`
-                            : lang === 'hi'
-                            ? `${cart.length} आइटम कार्ट में`
-                            : `${cart.length} ${cart.length === 1 ? 'Item' : 'Items'} in Cart`}
+                          {lang === 'hi'
+                            ? `कुल ${totalCartBilledLadi} लड़ी${
+                                cartSchemeFreeQty > 0 ? ` (+${cartSchemeFreeQty} फ्री)` : ''
+                              } • ${cart.length} आइटम`
+                            : `Total ${totalCartBilledLadi} Ladi${
+                                cartSchemeFreeQty > 0 ? ` (+${cartSchemeFreeQty} Free)` : ''
+                              } • ${cart.length} Items`}
                         </div>
                         <div className="text-[10px] text-white/85 font-semibold truncate">
-                          {totalCartBoxes > 0 ? `${totalCartBoxes} Box ` : ''}
-                          {totalCartLooseLadi > 0 ? `${totalCartLooseLadi} Ladi` : ''}
+                          {cartCategoryBreakdown
+                            .map((c) => `${c.category}: ${c.totalLadi}L`)
+                            .join(' • ')}
                         </div>
                       </div>
                     </div>
@@ -1107,7 +2122,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                     className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[88vh]"
                   >
                     {/* Simple Clean Drawer Header */}
-                    <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
+                    <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
                       <div className="flex items-center gap-2">
                         <div
                           className={`w-8 h-8 rounded-xl flex items-center justify-center ${
@@ -1126,14 +2141,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           <h3 className="font-black text-sm text-slate-900 dark:text-white">
                             {isOldPadBill
                               ? lang === 'hi'
-                                ? 'पैड उधार बिल कार्ट (No Stock Cut)'
-                                : 'Old Pad Bill Cart (No Stock Cut)'
+                                ? 'पैड उधार बिल कार्ट'
+                                : 'Old Pad Bill Cart'
                               : lang === 'hi'
                               ? 'बिल कार्ट (Bill Cart)'
                               : 'Bill Cart'}
                           </h3>
                           <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
-                            {cart.length} {lang === 'hi' ? 'आइटम' : 'Items'} • {currentBillNumber}
+                            {cart.length} {lang === 'hi' ? 'आइटम' : 'Items'} •{' '}
+                            <strong className="text-emerald-700 dark:text-emerald-400">
+                              {lang === 'hi'
+                                ? `कुल ${totalCartBilledLadi} लड़ी`
+                                : `Total ${totalCartBilledLadi} Ladi`}
+                              {cartSchemeFreeQty > 0
+                                ? ` (+${cartSchemeFreeQty} Free = ${totalCartOutLadi} Ladi)`
+                                : ''}
+                            </strong>
                           </p>
                         </div>
                       </div>
@@ -1142,7 +2165,27 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         {cart.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => setCart([])}
+                            onClick={handleSaveCurrentCartAsPreset}
+                            className="px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 hover:bg-violet-100 text-[10px] font-extrabold transition flex items-center gap-1"
+                            title={
+                              lang === 'hi'
+                                ? 'इस कार्ट को प्रीसेट के रूप में सेव करें'
+                                : 'Save current cart as a 1-click preset'
+                            }
+                          >
+                            <Layers className="w-3 h-3" />
+                            <span>{lang === 'hi' ? 'प्रीसेट सेव' : 'Save Preset'}</span>
+                          </button>
+                        )}
+                        {cart.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCart([]);
+                              setCustomRateOpenMap({});
+                              setCartSchemeFreeQty(0);
+                              setIsCartSchemeOpen(false);
+                            }}
                             className="px-2.5 py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-[11px] font-bold transition"
                           >
                             {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
@@ -1157,6 +2200,48 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         </button>
                       </div>
                     </div>
+
+                    {/* Total Ladi & Category-wise Ladi Breakdown Bar at Top of Cart */}
+                    {cart.length > 0 && (
+                      <div className="px-3.5 py-2 bg-emerald-50/80 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/70 shrink-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-extrabold text-slate-700 dark:text-slate-200">
+                            {lang === 'hi' ? '📦 कार्ट में कुल लड़ी:' : '📦 Total Cart Ladi:'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-black text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700">
+                              {totalCartBoxes > 0 ? `${totalCartBoxes} Box + ` : ''}
+                              {totalCartLooseLadi} Ladi = {totalCartBilledLadi}{' '}
+                              {lang === 'hi' ? 'लड़ी (बिल)' : 'Ladi (Billed)'}
+                            </span>
+                            {cartSchemeFreeQty > 0 && (
+                              <span className="font-black text-[11px] text-orange-800 dark:text-orange-300 bg-orange-100 dark:bg-orange-950 px-2 py-0.5 rounded-lg border border-orange-300 dark:border-orange-700">
+                                +{cartSchemeFreeQty} Free = {totalCartOutLadi}{' '}
+                                {lang === 'hi' ? 'कुल लड़ी' : 'Total'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Category-wise Ladi Chips */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {cartCategoryBreakdown.map((catInfo) => (
+                            <span
+                              key={catInfo.category}
+                              className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 whitespace-nowrap shrink-0"
+                            >
+                              {catInfo.category}:{' '}
+                              <strong className="text-emerald-700 dark:text-emerald-400">
+                                {catInfo.totalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                              </strong>{' '}
+                              <span className="text-slate-400">
+                                ({catInfo.itemCount} {lang === 'hi' ? 'आइटम' : 'items'})
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Scrollable Cart Body */}
                     <div className="p-3.5 overflow-y-auto flex-1 space-y-3">
@@ -1178,12 +2263,28 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         </div>
                       ) : (
                         <>
-                          {/* Cart Items List */}
+                          {/* Cart Items List (Clean by default, with optional Custom Rate toggle per item) */}
                           <div className="space-y-2">
                             {cart.map((item) => {
                               const product = products.find((p) => p.id === item.productId);
                               const availablePieces = product ? product.totalPieces : 0;
-                              const isExceeded = !isOldPadBill && item.totalPieces > availablePieces;
+                              const extraFreeForThisItem =
+                                cartSchemeFreeQty > 0 && cartSchemeFreeProductId === item.productId
+                                  ? cartSchemeFreeQty
+                                  : 0;
+                              const itemTotalLadi =
+                                item.cartonQty * item.packSize + item.pieceQty;
+                              const totalOutForThisItem = itemTotalLadi + extraFreeForThisItem;
+                              const isExceeded =
+                                !isOldPadBill && totalOutForThisItem > availablePieces;
+
+                              const isCustomRateProduct =
+                                product &&
+                                (item.cartonPrice !== product.salePriceCarton ||
+                                  item.piecePrice !== product.salePricePiece);
+                              const isCustomRateOpen =
+                                Boolean(customRateOpenMap[item.productId]) ||
+                                Boolean(isCustomRateProduct);
 
                               return (
                                 <div
@@ -1194,22 +2295,68 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                       : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50'
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-start justify-between gap-2">
                                     <div className="min-w-0 flex-1">
-                                      <h4 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
-                                        {item.productName}
-                                      </h4>
-                                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                                        1 Box = {item.packSize} Ladi • ₹{item.totalAmount.toLocaleString('en-IN')}
-                                      </span>
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <h4 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
+                                          {item.productName}
+                                        </h4>
+                                        {product?.category && (
+                                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                            {product.category}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                                          1 Box = {item.packSize} Ladi •{' '}
+                                          <strong className="text-emerald-700 dark:text-emerald-400">
+                                            {itemTotalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                          </strong>{' '}
+                                          •{' '}
+                                          <strong className="text-slate-900 dark:text-white">
+                                            ₹{item.totalAmount.toLocaleString('en-IN')}
+                                          </strong>
+                                        </span>
+                                      </div>
                                     </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveFromCart(item.productId)}
-                                      className="p-1 text-slate-400 hover:text-rose-600 rounded"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
+
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {/* Optional Custom Rate Button (Default hidden, only opens on tap) */}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCustomRateOpenMap((prev) => ({
+                                            ...prev,
+                                            [item.productId]: !isCustomRateOpen,
+                                          }))
+                                        }
+                                        className={`px-2 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 border transition ${
+                                          isCustomRateOpen || isCustomRateProduct
+                                            ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
+                                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-blue-300'
+                                        }`}
+                                      >
+                                        <Tag className="w-3 h-3" />
+                                        <span>
+                                          {isCustomRateProduct
+                                            ? lang === 'hi'
+                                              ? 'कस्टम रेट'
+                                              : 'Custom'
+                                            : lang === 'hi'
+                                            ? 'रेट बदलें'
+                                            : 'Rate'}
+                                        </span>
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveFromCart(item.productId)}
+                                        className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
                                   </div>
 
                                   {/* Compact Box & Ladi Steppers */}
@@ -1218,7 +2365,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5">
                                       <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-0.5">
                                         <span>Box</span>
-                                        <span>₹{item.cartonPrice}</span>
+                                        <span
+                                          className={
+                                            product && item.cartonPrice !== product.salePriceCarton
+                                              ? 'text-blue-600 dark:text-blue-400 font-black'
+                                              : ''
+                                          }
+                                        >
+                                          ₹{item.cartonPrice}
+                                        </span>
                                       </div>
                                       <div className="flex items-center gap-1">
                                         <button
@@ -1268,7 +2423,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5">
                                       <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-0.5">
                                         <span>Ladi</span>
-                                        <span>₹{item.piecePrice}</span>
+                                        <span
+                                          className={
+                                            product && item.piecePrice !== product.salePricePiece
+                                              ? 'text-blue-600 dark:text-blue-400 font-black'
+                                              : ''
+                                          }
+                                        >
+                                          ₹{item.piecePrice}
+                                        </span>
                                       </div>
                                       <div className="flex items-center gap-1">
                                         <button
@@ -1315,19 +2478,260 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     </div>
                                   </div>
 
+                                  {/* Expandable Panel: Custom Price for Box and Ladi (Hidden by default!) */}
+                                  {isCustomRateOpen && (
+                                    <div className="mt-2 p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 space-y-1.5">
+                                      <div className="flex items-center justify-between">
+                                        <span className="text-[10px] font-black text-blue-800 dark:text-blue-300">
+                                          {lang === 'hi'
+                                            ? '🏷️ इस बिल के लिए कस्टम रेट (Box / Ladi)'
+                                            : '🏷️ Custom Rate for this Customer'}
+                                        </span>
+                                        {product && isCustomRateProduct && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleUpdateCartItem(item.productId, {
+                                                cartonPrice: product.salePriceCarton,
+                                                piecePrice: product.salePricePiece,
+                                              })
+                                            }
+                                            className="text-[9px] font-extrabold text-blue-700 dark:text-blue-300 flex items-center gap-0.5 hover:underline"
+                                          >
+                                            <RotateCcw className="w-2.5 h-2.5" />
+                                            <span>
+                                              {lang === 'hi' ? 'डिफ़ॉल्ट रेट' : 'Reset Default'}
+                                            </span>
+                                          </button>
+                                        )}
+                                      </div>
+
+                                      <div className="grid grid-cols-2 gap-2">
+                                        <div>
+                                          <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
+                                            {lang === 'hi' ? 'बॉक्स रेट (₹/Box)' : 'Box Price (₹)'}
+                                          </label>
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            value={item.cartonPrice === 0 ? '' : item.cartonPrice}
+                                            onChange={(e) =>
+                                              handleUpdateCartItem(item.productId, {
+                                                cartonPrice: parseFloat(e.target.value) || 0,
+                                              })
+                                            }
+                                            className="w-full bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
+                                            {lang === 'hi' ? 'लड़ी रेट (₹/Ladi)' : 'Ladi Price (₹)'}
+                                          </label>
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            value={item.piecePrice === 0 ? '' : item.piecePrice}
+                                            onChange={(e) =>
+                                              handleUpdateCartItem(item.productId, {
+                                                piecePrice: parseFloat(e.target.value) || 0,
+                                              })
+                                            }
+                                            className="w-full bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none"
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+
                                   {isExceeded && (
                                     <div className="mt-1.5 text-[10px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1">
                                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                                       <span>
                                         {lang === 'hi'
-                                          ? `स्टॉक केवल ${availablePieces} लड़ी उपलब्ध है।`
-                                          : `Only ${availablePieces} ladi available in stock.`}
+                                          ? `स्टॉक केवल ${availablePieces} लड़ी उपलब्ध है (चाहिए: ${totalOutForThisItem} लड़ी)।`
+                                          : `Only ${availablePieces} ladi available in stock (Need: ${totalOutForThisItem}).`}
                                       </span>
                                     </div>
                                   )}
                                 </div>
                               );
                             })}
+                          </div>
+
+                          {/* WHOLE-CART SCHEME SECTION (Applies to entire cart, e.g., 20 Ladi par 1 Ladi Free -> Billed 20, Gets 21!) */}
+                          <div className="rounded-xl border border-orange-200 dark:border-orange-800/80 bg-orange-50/50 dark:bg-orange-950/25 p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setIsCartSchemeOpen(!isCartSchemeOpen)}
+                                className="flex items-center gap-2 text-left flex-1 min-w-0"
+                              >
+                                <div className="w-7 h-7 rounded-lg bg-orange-500 text-white flex items-center justify-center shrink-0">
+                                  <Gift className="w-3.5 h-3.5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                                    <span>
+                                      {lang === 'hi'
+                                        ? 'पूरी कार्ट पर स्कीम / फ्री लड़ी'
+                                        : 'Whole Cart Scheme / Free Ladi'}
+                                    </span>
+                                    {cartSchemeFreeQty > 0 && (
+                                      <span className="px-1.5 py-0.2 rounded bg-orange-600 text-white text-[10px] font-black">
+                                        +{cartSchemeFreeQty} FREE
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[10px] text-orange-800 dark:text-orange-300 font-semibold truncate">
+                                    {cartSchemeFreeQty > 0
+                                      ? lang === 'hi'
+                                        ? `बिलिंग: ${totalCartBilledLadi} लड़ी • ग्राहक को मिलेंगी: ${totalCartOutLadi} लड़ी`
+                                        : `Billed: ${totalCartBilledLadi} Ladi • Customer Gets: ${totalCartOutLadi} Ladi`
+                                      : lang === 'hi'
+                                      ? `जैसे 20 लड़ी पर 1 लड़ी फ्री (अभी कार्ट में ${totalCartBilledLadi} लड़ी हैं)`
+                                      : `e.g. 1 Ladi Free on 20 Ladi (Cart has ${totalCartBilledLadi} Ladi)`}
+                                  </p>
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setIsCartSchemeOpen(!isCartSchemeOpen)}
+                                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-700 dark:text-orange-300 shrink-0"
+                              >
+                                {isCartSchemeOpen
+                                  ? lang === 'hi'
+                                    ? 'बंद करें'
+                                    : 'Hide'
+                                  : cartSchemeFreeQty > 0
+                                  ? lang === 'hi'
+                                    ? 'बदलें'
+                                    : 'Edit'
+                                  : lang === 'hi'
+                                  ? '+ स्कीम लगाएं'
+                                  : '+ Add Scheme'}
+                              </button>
+                            </div>
+
+                            {(isCartSchemeOpen || cartSchemeFreeQty > 0) && (
+                              <div className="pt-2 border-t border-orange-200/80 dark:border-orange-800/60 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                                    {lang === 'hi'
+                                      ? 'फ्री लड़ी संख्या (बिल में ₹0):'
+                                      : 'Free Ladi Qty (₹0 on Bill):'}
+                                  </span>
+
+                                  <div className="flex items-center gap-1 bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg p-1">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCartSchemeFreeQty(Math.max(0, cartSchemeFreeQty - 1))
+                                      }
+                                      className="w-6 h-6 rounded bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-300 font-black text-xs flex items-center justify-center"
+                                    >
+                                      -
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={cartSchemeFreeQty === 0 ? '' : cartSchemeFreeQty}
+                                      placeholder="0"
+                                      onChange={(e) =>
+                                        setCartSchemeFreeQty(
+                                          Math.max(0, parseInt(e.target.value) || 0)
+                                        )
+                                      }
+                                      className="w-11 text-center font-black text-xs bg-transparent text-orange-800 dark:text-orange-200 focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => setCartSchemeFreeQty(cartSchemeFreeQty + 1)}
+                                      className="w-6 h-6 rounded bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-300 font-black text-xs flex items-center justify-center"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Quick 1-Tap Cart Scheme Calculators */}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const autoFree = Math.max(
+                                        1,
+                                        Math.floor(totalCartBilledLadi / 20)
+                                      );
+                                      setCartSchemeFreeQty(autoFree);
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
+                                  >
+                                    {lang === 'hi'
+                                      ? `हर 20 लड़ी पर 1 फ्री (+${Math.max(
+                                          1,
+                                          Math.floor(totalCartBilledLadi / 20)
+                                        )} लड़ी)`
+                                      : `1 Free per 20 Ladi (+${Math.max(
+                                          1,
+                                          Math.floor(totalCartBilledLadi / 20)
+                                        )} Free)`}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setCartSchemeFreeQty(1)}
+                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
+                                  >
+                                    +1 Ladi Free
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setCartSchemeFreeQty(2)}
+                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
+                                  >
+                                    +2 Ladi Free
+                                  </button>
+                                  {cartSchemeFreeQty > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setCartSchemeFreeQty(0)}
+                                      className="px-1.5 py-0.5 text-[10px] font-bold text-rose-600 hover:underline ml-auto"
+                                    >
+                                      {lang === 'hi' ? 'हटाएं' : 'Remove'}
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* Optional: Which item's stock to deduct for the free ladi */}
+                                {cartSchemeFreeQty > 0 && !isOldPadBill && (
+                                  <div>
+                                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
+                                      {lang === 'hi'
+                                        ? 'फ्री लड़ी किस आइटम के स्टॉक से काटनी है?'
+                                        : 'Deduct free ladi stock from which product?'}
+                                    </label>
+                                    <select
+                                      value={cartSchemeFreeProductId}
+                                      onChange={(e) => setCartSchemeFreeProductId(e.target.value)}
+                                      className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+                                    >
+                                      {cart.map((c) => (
+                                        <option key={c.productId} value={c.productId}>
+                                          {c.productName} ({lang === 'hi' ? 'कार्ट आइटम' : 'In Cart'})
+                                        </option>
+                                      ))}
+                                      {products
+                                        .filter((p) => !cart.some((c) => c.productId === p.id))
+                                        .map((p) => (
+                                          <option key={p.id} value={p.id}>
+                                            {p.name}
+                                          </option>
+                                        ))}
+                                    </select>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           {/* Compact Customer & Payment Details */}
@@ -1375,24 +2779,28 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             </button>
 
                             <div className="grid grid-cols-2 gap-2">
-                              <div className="relative">
-                                <User className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                                <input
-                                  type="text"
-                                  placeholder={
-                                    isOldPadBill
-                                      ? lang === 'hi'
-                                        ? 'ग्राहक नाम (ज़रूरी) *'
-                                        : 'Customer Name *'
-                                      : lang === 'hi'
-                                      ? 'ग्राहक नाम (Optional)'
-                                      : 'Customer Name'
+                              <CustomerNameAutocomplete
+                                value={customerName}
+                                onChange={(val) => setCustomerName(val)}
+                                onSelectCustomer={(cust) => {
+                                  setCustomerName(cust.name);
+                                  if (cust.phone && !customerPhone.trim()) {
+                                    setCustomerPhone(cust.phone);
                                   }
-                                  value={customerName}
-                                  onChange={(e) => setCustomerName(e.target.value)}
-                                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-2 py-1.5 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
-                                />
-                              </div>
+                                }}
+                                placeholder={
+                                  isOldPadBill
+                                    ? lang === 'hi'
+                                      ? 'ग्राहक नाम (ज़रूरी) *'
+                                      : 'Customer Name *'
+                                    : lang === 'hi'
+                                    ? 'ग्राहक नाम (Optional)'
+                                    : 'Customer Name'
+                                }
+                                lang={lang}
+                                bills={bills}
+                                inputClassName="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-6 py-1.5 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                              />
                               <div className="relative">
                                 <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                                 <input
@@ -1505,8 +2913,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   ? `कुल ₹${grandTotal} • बाकी उधार`
                                   : `Total ₹${grandTotal} • Net Due`
                                 : lang === 'hi'
-                                ? 'कुल बिल'
-                                : 'Grand Total'}
+                                ? `कुल बिल (${totalCartBilledLadi} लड़ी${
+                                    cartSchemeFreeQty > 0 ? ` + ${cartSchemeFreeQty} फ्री` : ''
+                                  })`
+                                : `Grand Total (${totalCartBilledLadi}L${
+                                    cartSchemeFreeQty > 0 ? `+${cartSchemeFreeQty} Free` : ''
+                                  })`}
                             </span>
                             <span className="text-lg font-black text-slate-900 dark:text-white">
                               ₹
@@ -1554,8 +2966,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     grandTotal - parsedAlreadyPaid
                                   ).toLocaleString('en-IN')}`
                               : lang === 'hi'
-                              ? `बिल सेव करें • ₹${grandTotal.toLocaleString('en-IN')}`
-                              : `Save Bill • ₹${grandTotal.toLocaleString('en-IN')}`}
+                              ? `बिल सेव करें (${totalCartOutLadi} लड़ी) • ₹${grandTotal.toLocaleString(
+                                  'en-IN'
+                                )}`
+                              : `Save Bill (${totalCartOutLadi} Ladi) • ₹${grandTotal.toLocaleString(
+                                  'en-IN'
+                                )}`}
                           </span>
                         </button>
                       </div>

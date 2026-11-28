@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Bill } from '../../types';
+import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import {
   X,
   Calendar,
@@ -304,13 +305,14 @@ export const PaymentModeDetailModal: React.FC<PaymentModeDetailModalProps> = ({
     }
 
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(
-        (item) =>
-          item.customerName.toLowerCase().includes(q) ||
-          (item.customerPhone && item.customerPhone.includes(q)) ||
-          item.billNumber.toLowerCase().includes(q) ||
-          (item.notes && item.notes.toLowerCase().includes(q))
+      list = list.filter((item) =>
+        matchesSpaceInsensitive(
+          searchQuery,
+          item.customerName,
+          item.customerPhone,
+          item.billNumber,
+          item.notes
+        )
       );
     }
 
@@ -327,13 +329,14 @@ export const PaymentModeDetailModal: React.FC<PaymentModeDetailModalProps> = ({
     else list = data.pendingUdharBills;
 
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(
-        (b) =>
-          b.customerName.toLowerCase().includes(q) ||
-          (b.customerPhone && b.customerPhone.includes(q)) ||
-          b.billNumber.toLowerCase().includes(q) ||
-          (b.padNotes && b.padNotes.toLowerCase().includes(q))
+      list = list.filter((b) =>
+        matchesSpaceInsensitive(
+          searchQuery,
+          b.customerName,
+          b.customerPhone,
+          b.billNumber,
+          b.padNotes
+        )
       );
     }
 
