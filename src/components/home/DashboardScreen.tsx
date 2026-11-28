@@ -54,14 +54,37 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const todaySales = todayBills.reduce((acc, b) => acc + b.totalAmount, 0);
 
-  // Today's Part Payments & Customer Collections received from credit/udhar customers (App & Old Pad Bills)
-  const todayPaymentsList: PaymentRecord[] = [];
+  // Today's Received Payments (Both Direct Cash/UPI Bills AND Udhar Collections)
+  interface TodayCollectionEntry extends PaymentRecord {
+    isUdharCollection?: boolean;
+  }
+  const todayPaymentsList: TodayCollectionEntry[] = [];
   bills.forEach((b) => {
     if (b.payments && b.payments.length > 0) {
       b.payments.forEach((p) => {
         if (new Date(p.date || p.createdAt).toDateString() === todayStr) {
-          todayPaymentsList.push(p);
+          todayPaymentsList.push({
+            ...p,
+            isUdharCollection: true,
+          });
         }
+      });
+    } else if (
+      b.paymentMethod !== 'udhar' &&
+      new Date(b.createdAt).toDateString() === todayStr
+    ) {
+      todayPaymentsList.push({
+        id: `direct-${b.id}`,
+        billId: b.id,
+        billNumber: b.billNumber,
+        customerName: b.customerName || 'Cash Customer',
+        customerPhone: b.customerPhone,
+        amount: b.totalAmount,
+        paymentMethod: b.paymentMethod === 'upi' ? 'upi' : 'cash',
+        notes: lang === 'hi' ? 'सीधी बिल पेमेंट' : 'Direct Bill Payment',
+        date: b.createdAt,
+        createdAt: b.createdAt,
+        isUdharCollection: false,
       });
     }
   });
@@ -438,7 +461,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       onNavigate('reports', 'collections');
                     }
                   }}
-                  className="bg-white dark:bg-slate-900 border border-teal-100 dark:border-teal-900/40 rounded-xl p-3 shadow-2xs flex items-center justify-between hover:border-teal-400 cursor-pointer transition active:scale-99"
+                  className={`rounded-xl p-3 shadow-2xs flex items-center justify-between cursor-pointer transition active:scale-99 ${
+                    payment.isUdharCollection
+                      ? 'bg-orange-50/45 dark:bg-orange-950/25 border-2 border-orange-400 dark:border-orange-500 hover:border-orange-600'
+                      : 'bg-white dark:bg-slate-900 border border-teal-100 dark:border-teal-900/40 hover:border-teal-400'
+                  }`}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -454,9 +481,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       >
                         {payment.paymentMethod}
                       </span>
+                      {payment.isUdharCollection ? (
+                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-orange-500 text-white">
+                          {lang === 'hi' ? 'उधार वसूली' : 'UDHAR COLLECTION'}
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                          {lang === 'hi' ? 'सीधा बिल' : 'Direct Bill'}
+                        </span>
+                      )}
                       {payment.billNumber ? (
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                          Bill #{payment.billNumber}
+                          #{payment.billNumber}
                         </span>
                       ) : null}
                     </div>
@@ -479,11 +515,29 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   </div>
 
                   <div className="text-right shrink-0 pl-2">
-                    <div className="text-sm font-black text-teal-600 dark:text-teal-400">
+                    <div
+                      className={`text-sm font-black ${
+                        payment.isUdharCollection
+                          ? 'text-orange-600 dark:text-orange-400'
+                          : 'text-teal-600 dark:text-teal-400'
+                      }`}
+                    >
                       +₹{payment.amount.toLocaleString('en-IN')}
                     </div>
-                    <span className="text-[9px] font-bold text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950 px-1.5 py-0.5 rounded">
-                      {lang === 'hi' ? 'जमा' : 'Received'}
+                    <span
+                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                        payment.isUdharCollection
+                          ? 'text-orange-800 dark:text-orange-300 bg-orange-100 dark:bg-orange-950'
+                          : 'text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950'
+                      }`}
+                    >
+                      {payment.isUdharCollection
+                        ? lang === 'hi'
+                          ? 'उधार जमा'
+                          : 'Udhar Recvd'
+                        : lang === 'hi'
+                        ? 'बिल जमा'
+                        : 'Received'}
                     </span>
                   </div>
                 </div>

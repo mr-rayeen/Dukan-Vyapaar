@@ -94,6 +94,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const [billSearchQuery, setBillSearchQuery] = useState('');
   const [deletingBillId, setDeletingBillId] = useState<string | null>(null);
   const [collectionViewMode, setCollectionViewMode] = useState<'datewise' | 'customers'>('datewise');
+  const [collectionKindFilter, setCollectionKindFilter] = useState<'all' | 'udhar' | 'direct'>('all');
 
   // Customer Ledger Modal State
   const [selectedLedgerCustomer, setSelectedLedgerCustomer] = useState<{ name: string; phone?: string } | null>(null);
@@ -125,22 +126,19 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const partPaymentsUpi = allPartPayments
     .filter((p) => p.paymentMethod === 'upi')
     .reduce((acc, p) => acc + p.amount, 0);
-  const totalPartPaymentsCollected = allPartPayments.reduce((acc, p) => acc + p.amount, 0);
 
-  const todayStr = new Date().toDateString();
-  const todayPartPaymentsCollected = allPartPayments
-    .filter((p) => new Date(p.date || p.createdAt).toDateString() === todayStr)
-    .reduce((acc, p) => acc + p.amount, 0);
+  const directCashBillsTotal = bills
+    .filter((b) => b.paymentMethod === 'cash')
+    .reduce((acc, b) => acc + b.totalAmount, 0);
 
-  const cashSales =
-    bills
-      .filter((b) => b.paymentMethod === 'cash')
-      .reduce((acc, b) => acc + b.totalAmount, 0) + partPaymentsCash;
+  const directUpiBillsTotal = bills
+    .filter((b) => b.paymentMethod === 'upi')
+    .reduce((acc, b) => acc + b.totalAmount, 0);
 
-  const upiSales =
-    bills
-      .filter((b) => b.paymentMethod === 'upi')
-      .reduce((acc, b) => acc + b.totalAmount, 0) + partPaymentsUpi;
+  const directBillsPaidTotal = directCashBillsTotal + directUpiBillsTotal;
+
+  const cashSales = directCashBillsTotal + partPaymentsCash;
+  const upiSales = directUpiBillsTotal + partPaymentsUpi;
 
   // True Pending Udhar (Total billed minus all part payments received)
   const udharTotal = bills
@@ -158,6 +156,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     }
     return acc;
   }, 0);
+
+  // Total Money Collected (Direct Cash/UPI Bills + Udhar Collections)
+  const totalAllCollections = directBillsPaidTotal + udharRecoveredTotal;
 
   // Total Expenses calculation
   const totalExpenseAmount = expenses.reduce((acc, e) => acc + e.amount, 0);
@@ -1359,15 +1360,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="text-[10px] font-bold text-teal-200 uppercase tracking-wide">
-                  {lang === 'hi' ? 'कुल उधार वसूली (Total Udhar Collections)' : 'Total Udhar Collections & Ledger'}
+                  {lang === 'hi'
+                    ? 'कुल प्राप्त पेमेंट (नकद/UPI बिल + उधार वसूली)'
+                    : 'Total Received Payments (Cash/UPI Bills + Udhar)'}
                 </span>
                 <div className="text-2xl font-black mt-0.5 tracking-tight text-white">
-                  ₹{totalPartPaymentsCollected.toLocaleString('en-IN')}
+                  ₹{totalAllCollections.toLocaleString('en-IN')}
                 </div>
-                <div className="text-[11px] text-teal-100 mt-0.5 font-medium">
-                  {lang === 'hi'
-                    ? `${allPartPayments.length} किश्त जमा (ऐप व पैड उधार बिल वसूली)`
-                    : `${allPartPayments.length} Payments Collected against Udhar & Pad Bills`}
+                <div className="text-[11px] text-teal-100 mt-1 font-bold bg-black/25 px-2.5 py-1 rounded-lg inline-flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    {lang === 'hi' ? 'सीधी बिल पेमेंट:' : 'Direct Bills:'} ₹
+                    {directBillsPaidTotal.toLocaleString('en-IN')}
+                  </span>
+                  <span>+</span>
+                  <span className="text-orange-300">
+                    {lang === 'hi' ? 'उधार वसूली:' : 'Udhar Jama:'} ₹
+                    {udharRecoveredTotal.toLocaleString('en-IN')}
+                  </span>
                 </div>
               </div>
 
@@ -1385,34 +1394,34 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-teal-600/50 text-[11px]">
               <div className="bg-black/20 p-2 rounded-xl">
                 <span className="text-[10px] text-teal-200 block font-bold">
-                  {lang === 'hi' ? 'आज की वसूली' : "Today's Collection"}
+                  {lang === 'hi' ? 'सीधी बिल पेमेंट' : 'Direct Cash/UPI'}
                 </span>
                 <span className="font-black text-sm text-emerald-300">
-                  ₹{todayPartPaymentsCollected.toLocaleString('en-IN')}
+                  ₹{directBillsPaidTotal.toLocaleString('en-IN')}
+                </span>
+              </div>
+
+              <div className="bg-orange-950/60 border-2 border-orange-400/80 p-2 rounded-xl">
+                <span className="text-[10px] text-orange-200 block font-bold">
+                  {lang === 'hi' ? 'उधार वसूली (Jama)' : 'Udhar Recovery'}
+                </span>
+                <span className="font-black text-sm text-orange-300">
+                  ₹{udharRecoveredTotal.toLocaleString('en-IN')}
                 </span>
               </div>
 
               <div className="bg-black/20 p-2 rounded-xl">
                 <span className="text-[10px] text-teal-200 block font-bold">
-                  {lang === 'hi' ? 'नकद / UPI जमा' : 'Cash / UPI'}
+                  {lang === 'hi' ? 'नकद / UPI कुल' : 'Total Cash / UPI'}
                 </span>
                 <span className="font-black text-xs text-white block mt-0.5">
-                  ₹{partPaymentsCash.toLocaleString('en-IN')} / ₹{partPaymentsUpi.toLocaleString('en-IN')}
-                </span>
-              </div>
-
-              <div className="bg-amber-950/50 border border-amber-400/30 p-2 rounded-xl">
-                <span className="text-[10px] text-amber-200 block font-bold">
-                  {lang === 'hi' ? 'कुल बाकी उधार' : 'Pending Udhar'}
-                </span>
-                <span className="font-black text-sm text-amber-200">
-                  ₹{udharTotal.toLocaleString('en-IN')}
+                  ₹{cashSales.toLocaleString('en-IN')} / ₹{upiSales.toLocaleString('en-IN')}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Search bar & View Toggle */}
+          {/* Search bar, Type Filter Chips & View Toggle */}
           <div className="space-y-2">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -1436,6 +1445,54 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   <X className="w-4 h-4" />
                 </button>
               )}
+            </div>
+
+            {/* Filter Chips: All Payments vs Udhar Recovery (Orange Outline) vs Direct Cash/UPI Bills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => setCollectionKindFilter('all')}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition flex items-center gap-1 ${
+                  collectionKindFilter === 'all'
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                <span>{lang === 'hi' ? 'सभी पेमेंट (All)' : 'All Payments'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCollectionKindFilter('udhar')}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition flex items-center gap-1.5 ${
+                  collectionKindFilter === 'udhar'
+                    ? 'bg-orange-600 text-white shadow-2xs ring-2 ring-orange-300'
+                    : 'bg-orange-50 dark:bg-orange-950/50 text-orange-800 dark:text-orange-300 border-2 border-orange-400 dark:border-orange-600'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+                <span>
+                  {lang === 'hi'
+                    ? `उधार वसूली (₹${udharRecoveredTotal.toLocaleString('en-IN')})`
+                    : `Udhar Recovery (₹${udharRecoveredTotal.toLocaleString('en-IN')})`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCollectionKindFilter('direct')}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition flex items-center gap-1 ${
+                  collectionKindFilter === 'direct'
+                    ? 'bg-teal-700 text-white shadow-2xs'
+                    : 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800'
+                }`}
+              >
+                <span>
+                  {lang === 'hi'
+                    ? `सीधी बिल पेमेंट (₹${directBillsPaidTotal.toLocaleString('en-IN')})`
+                    : `Direct Cash/UPI (₹${directBillsPaidTotal.toLocaleString('en-IN')})`}
+                </span>
+              </button>
             </div>
 
             {/* Toggle between Date-wise Received Payments (Default) and Customer Summary */}
@@ -1490,6 +1547,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 billsCount: number;
                 pendingBillsCount: number;
                 partPaymentsCount: number;
+                udharCollectionsCount: number;
+                udharCollectionsTotal: number;
+                directPaymentsCount: number;
                 partPaymentCash: number;
                 partPaymentUpi: number;
                 totalCollected: number;
@@ -1498,7 +1558,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               }
             >();
 
-            // 2. Build flat list of all received collection entries (Udhar & Old Pad Udhar recoveries)
+            // 2. Build flat list of all received payments (BOTH Direct Cash/UPI Bills AND Udhar/Old Pad Udhar recoveries)
             interface ReceivedPaymentItem {
               id: string;
               billId?: string;
@@ -1509,17 +1569,17 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               paymentMethod: 'cash' | 'upi';
               notes: string;
               timestamp: string;
-              isPartPayment: boolean;
+              isUdharCollection: boolean;
               isPadBill?: boolean;
             }
 
             const allReceivedPayments: ReceivedPaymentItem[] = [];
 
             bills.forEach((b) => {
-              const key = b.customerName.trim().toLowerCase();
+              const key = (b.customerName || 'Cash Customer').trim().toLowerCase();
               if (!key) return;
               const existing = customerMap.get(key) || {
-                name: b.customerName,
+                name: b.customerName || 'Cash Customer',
                 phone: b.customerPhone,
                 totalBought: 0,
                 totalPaid: 0,
@@ -1527,6 +1587,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 billsCount: 0,
                 pendingBillsCount: 0,
                 partPaymentsCount: 0,
+                udharCollectionsCount: 0,
+                udharCollectionsTotal: 0,
+                directPaymentsCount: 0,
                 partPaymentCash: 0,
                 partPaymentUpi: 0,
                 totalCollected: 0,
@@ -1538,11 +1601,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               existing.totalBought += b.totalAmount;
               if (!existing.phone && b.customerPhone) existing.phone = b.customerPhone;
 
-              // Process part payments attached to this bill
+              const isPad = Boolean(b.isOldPadBill || b.noStockDeduction);
+
+              // Process part payments attached to this bill (Udhar recoveries)
               if (b.payments && b.payments.length > 0) {
                 b.payments.forEach((p, pIdx) => {
                   const pTime = p.createdAt || p.date || b.updatedAt || b.createdAt;
                   existing.partPaymentsCount += 1;
+                  existing.udharCollectionsCount += 1;
+                  existing.udharCollectionsTotal += p.amount;
                   existing.totalCollected += p.amount;
                   if (p.paymentMethod === 'cash') {
                     existing.partPaymentCash += p.amount;
@@ -1567,10 +1634,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     paymentMethod: p.paymentMethod,
                     notes:
                       p.notes ||
-                      (lang === 'hi' ? 'उधार किश्त जमा (Part Payment)' : 'Part Payment Received'),
+                      (lang === 'hi' ? 'उधार किश्त जमा (Udhar Recovery)' : 'Udhar Part Payment Received'),
                     timestamp: pTime,
-                    isPartPayment: true,
-                    isPadBill: Boolean(b.isOldPadBill || b.noStockDeduction),
+                    isUdharCollection: true,
+                    isPadBill: isPad,
                   });
                 });
               }
@@ -1586,6 +1653,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 // If settled fully without granular payments array
                 if (b.isUdharPaid && (!b.payments || b.payments.length === 0)) {
                   const sTime = b.updatedAt || b.createdAt;
+                  existing.partPaymentsCount += 1;
+                  existing.udharCollectionsCount += 1;
+                  existing.udharCollectionsTotal += b.totalAmount;
                   existing.totalCollected += b.totalAmount;
                   existing.partPaymentCash += b.totalAmount;
                   if (new Date(sTime).getTime() > new Date(existing.lastPaymentDate).getTime()) {
@@ -1601,13 +1671,48 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     paymentMethod: 'cash',
                     notes: lang === 'hi' ? 'पूर्ण उधार चुकता (Full Settlement)' : 'Full Udhar Settled',
                     timestamp: sTime,
-                    isPartPayment: true,
-                    isPadBill: Boolean(b.isOldPadBill || b.noStockDeduction),
+                    isUdharCollection: true,
+                    isPadBill: isPad,
                   });
                 }
               } else {
-                // Direct cash or UPI sale at billing time (tracked for customer ledger totalBought/totalPaid, not an udhar collection)
+                // Direct Cash or UPI sale received at billing time — ALSO show in Collections!
+                const directMethod = b.paymentMethod === 'upi' ? 'upi' : 'cash';
                 existing.totalPaid += b.totalAmount;
+                existing.directPaymentsCount += 1;
+
+                if (!b.payments || b.payments.length === 0) {
+                  existing.partPaymentsCount += 1;
+                  existing.totalCollected += b.totalAmount;
+                  if (directMethod === 'cash') {
+                    existing.partPaymentCash += b.totalAmount;
+                  } else {
+                    existing.partPaymentUpi += b.totalAmount;
+                  }
+                  if (
+                    !existing.lastPaymentDate ||
+                    new Date(b.createdAt).getTime() > new Date(existing.lastPaymentDate).getTime()
+                  ) {
+                    existing.lastPaymentDate = b.createdAt;
+                  }
+
+                  allReceivedPayments.push({
+                    id: `direct-${b.id}`,
+                    billId: b.id,
+                    billNumber: b.billNumber,
+                    customerName: b.customerName || 'Cash Customer',
+                    customerPhone: b.customerPhone,
+                    amount: b.totalAmount,
+                    paymentMethod: directMethod,
+                    notes:
+                      lang === 'hi'
+                        ? `सीधी बिक्री पेमेंट (${directMethod.toUpperCase()} बिल)`
+                        : `Direct Bill Payment (${directMethod.toUpperCase()})`,
+                    timestamp: b.createdAt,
+                    isUdharCollection: false,
+                    isPadBill: false,
+                  });
+                }
               }
 
               customerMap.set(key, existing);
@@ -1616,6 +1721,12 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             // MODE 1: DATE-WISE PAYMENTS (Latest payment on top, grouped under each Date header)
             if (collectionViewMode === 'datewise') {
               let filteredPayments = [...allReceivedPayments];
+
+              if (collectionKindFilter === 'udhar') {
+                filteredPayments = filteredPayments.filter((p) => p.isUdharCollection);
+              } else if (collectionKindFilter === 'direct') {
+                filteredPayments = filteredPayments.filter((p) => !p.isUdharCollection);
+              }
 
               if (udharFilterQuery.trim()) {
                 const q = udharFilterQuery.toLowerCase().trim();
@@ -1718,8 +1829,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                           : 'Received Payments by Date (Latest First)'}
                       </span>
                     </span>
-                    <span className="text-[10px] text-slate-400 font-semibold">
-                      {lang === 'hi' ? 'लेजर देखने हेतु टैप करें' : 'Tap any row for ledger'}
+                    <span className="text-[10px] text-orange-600 dark:text-orange-400 font-extrabold flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" />
+                      <span>{lang === 'hi' ? 'नारंगी बॉर्डर = उधार वसूली' : 'Orange = Udhar Collection'}</span>
                     </span>
                   </div>
 
@@ -1774,10 +1886,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                     phone: pay.customerPhone,
                                   })
                                 }
-                                className="p-3 rounded-xl hover:shadow-sm cursor-pointer transition active:scale-99 flex items-start justify-between gap-2.5 group bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-teal-500"
+                                className={`p-3 rounded-xl hover:shadow-sm cursor-pointer transition active:scale-99 flex items-start justify-between gap-2.5 group ${
+                                  pay.isUdharCollection
+                                    ? 'bg-orange-50/50 dark:bg-orange-950/30 border-2 border-orange-400 dark:border-orange-500 hover:border-orange-600 shadow-2xs'
+                                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-teal-500'
+                                }`}
                               >
                                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                  <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400">
+                                  <div
+                                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition ${
+                                      pay.isUdharCollection
+                                        ? 'bg-orange-100 dark:bg-orange-900/70 text-orange-600 dark:text-orange-300 border border-orange-300 dark:border-orange-700'
+                                        : 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400'
+                                    }`}
+                                  >
                                     <ArrowDownRight className="w-4 h-4" />
                                   </div>
 
@@ -1795,14 +1917,18 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                       >
                                         {pay.paymentMethod}
                                       </span>
+                                      {pay.isUdharCollection ? (
+                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-orange-500 text-white shadow-2xs">
+                                          {lang === 'hi' ? 'उधार वसूली' : 'UDHAR COLLECTION'}
+                                        </span>
+                                      ) : (
+                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                                          {lang === 'hi' ? 'सीधा बिल' : 'Direct Bill'}
+                                        </span>
+                                      )}
                                       {pay.isPadBill && (
                                         <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                                           PAD BILL
-                                        </span>
-                                      )}
-                                      {pay.isPartPayment && (
-                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                                          {lang === 'hi' ? 'बिल वसूली' : 'Recovery'}
                                         </span>
                                       )}
                                     </div>
@@ -1815,13 +1941,25 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                         })}
                                       </span>
                                       <span>•</span>
-                                      <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                                      <span
+                                        className={`font-mono font-semibold ${
+                                          pay.isUdharCollection
+                                            ? 'text-orange-700 dark:text-orange-300'
+                                            : 'text-blue-600 dark:text-blue-400'
+                                        }`}
+                                      >
                                         {pay.billNumber}
                                       </span>
                                     </div>
 
                                     {pay.notes && (
-                                      <div className="mt-1.5 px-2 py-1 rounded-lg text-[10px] font-bold flex items-start gap-1 bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">
+                                      <div
+                                        className={`mt-1.5 px-2 py-1 rounded-lg text-[10px] font-bold flex items-start gap-1 ${
+                                          pay.isUdharCollection
+                                            ? 'bg-orange-100/80 dark:bg-orange-950/60 text-orange-950 dark:text-orange-200 border border-orange-200 dark:border-orange-800/80'
+                                            : 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300'
+                                        }`}
+                                      >
                                         <span className="shrink-0">💬</span>
                                         <span className="break-words">{pay.notes}</span>
                                       </div>
@@ -1830,7 +1968,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                 </div>
 
                                 <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                                  <span className="text-sm font-black block text-emerald-600 dark:text-emerald-400">
+                                  <span
+                                    className={`text-sm font-black block ${
+                                      pay.isUdharCollection
+                                        ? 'text-orange-600 dark:text-orange-400'
+                                        : 'text-emerald-600 dark:text-emerald-400'
+                                    }`}
+                                  >
                                     +₹{pay.amount.toLocaleString('en-IN')}
                                   </span>
                                   {remainingCustomerDue > 0 ? (
@@ -1857,6 +2001,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
             // MODE 2: CUSTOMER-WISE COLLECTION SUMMARY (Sorted by latest payment date first)
             let customerList = Array.from(customerMap.values());
+            if (collectionKindFilter === 'udhar') {
+              customerList = customerList.filter((c) => c.udharCollectionsCount > 0);
+            } else if (collectionKindFilter === 'direct') {
+              customerList = customerList.filter((c) => c.directPaymentsCount > 0);
+            }
 
             if (udharFilterQuery.trim()) {
               const q = udharFilterQuery.toLowerCase();
@@ -1902,12 +2051,22 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     <div
                       key={idx}
                       onClick={() => setSelectedLedgerCustomer({ name: cust.name, phone: cust.phone })}
-                      className="p-3.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xs hover:border-teal-500 hover:shadow-md cursor-pointer transition active:scale-99 space-y-2.5 group"
+                      className={`p-3.5 bg-white dark:bg-slate-800 rounded-2xl shadow-2xs hover:shadow-md cursor-pointer transition active:scale-99 space-y-2.5 group ${
+                        cust.udharCollectionsCount > 0
+                          ? 'border-2 border-orange-400 dark:border-orange-500 hover:border-orange-600'
+                          : 'border border-slate-200 dark:border-slate-700/80 hover:border-teal-500'
+                      }`}
                     >
                       {/* Customer Info & Prominent Collected Amount */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0 font-black text-sm group-hover:scale-105 transition">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 font-black text-sm group-hover:scale-105 transition ${
+                              cust.udharCollectionsCount > 0
+                                ? 'bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300'
+                                : 'bg-teal-50 dark:bg-teal-950/80 text-teal-700 dark:text-teal-300'
+                            }`}
+                          >
                             <User className="w-5 h-5" />
                           </div>
                           <div className="min-w-0">
@@ -1915,6 +2074,12 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                               <h4 className="font-black text-sm text-slate-900 dark:text-white truncate">
                                 {cust.name}
                               </h4>
+                              {cust.udharCollectionsCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-orange-500 text-white">
+                                  {lang === 'hi' ? 'उधार वसूली' : 'Udhar Jama'}: ₹
+                                  {cust.udharCollectionsTotal.toLocaleString('en-IN')}
+                                </span>
+                              )}
                               {cust.pendingBillsCount > 0 && (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
                                   {cust.pendingBillsCount} {lang === 'hi' ? 'बिल बकाया' : 'due'}
@@ -1946,7 +2111,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
                       {/* Latest Remark if present */}
                       {cust.latestPaymentNote && (
-                        <div className="px-2.5 py-1.5 rounded-lg bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200/70 dark:border-purple-800/60 text-[10px] font-bold text-purple-900 dark:text-purple-200 flex items-center gap-1.5">
+                        <div className="px-2.5 py-1.5 rounded-lg bg-orange-50/70 dark:bg-orange-950/40 border border-orange-200/70 dark:border-orange-800/60 text-[10px] font-bold text-orange-900 dark:text-orange-200 flex items-center gap-1.5">
                           <span>📝</span>
                           <span className="truncate">{cust.latestPaymentNote}</span>
                         </div>
