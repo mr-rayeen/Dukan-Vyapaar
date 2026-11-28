@@ -27,7 +27,6 @@ interface DashboardScreenProps {
   bills: Bill[];
   settings: ShopSettings;
   expenses?: Expense[];
-  collections?: PaymentRecord[];
   onOpenExpenseModal?: () => void;
   lang: 'hi' | 'en';
   onNavigate: (
@@ -43,7 +42,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   bills,
   settings,
   expenses = [],
-  collections = [],
   onOpenExpenseModal,
   lang,
   onNavigate,
@@ -56,7 +54,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const todaySales = todayBills.reduce((acc, b) => acc + b.totalAmount, 0);
 
-  // Today's Part Payments & Customer Collections received from credit/udhar customers + Old Payments without bills
+  // Today's Part Payments & Customer Collections received from credit/udhar customers (App & Old Pad Bills)
   const todayPaymentsList: PaymentRecord[] = [];
   bills.forEach((b) => {
     if (b.payments && b.payments.length > 0) {
@@ -65,11 +63,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           todayPaymentsList.push(p);
         }
       });
-    }
-  });
-  collections.forEach((c) => {
-    if (new Date(c.date || c.createdAt).toDateString() === todayStr) {
-      todayPaymentsList.push(c);
     }
   });
   todayPaymentsList.sort(
@@ -461,11 +454,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                       >
                         {payment.paymentMethod}
                       </span>
-                      {payment.isOldPayment ? (
-                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-purple-600 text-white">
-                          {lang === 'hi' ? 'पुराना पेमेंट' : 'Old Pay'}
-                        </span>
-                      ) : payment.billNumber ? (
+                      {payment.billNumber ? (
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                           Bill #{payment.billNumber}
                         </span>
@@ -478,14 +467,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                           minute: '2-digit',
                         })}
                       </span>
-                      {payment.oldBillRef && (
-                        <>
-                          <span>•</span>
-                          <span className="text-purple-700 dark:text-purple-300 font-bold">
-                            {payment.oldBillRef}
-                          </span>
-                        </>
-                      )}
                       {payment.notes && (
                         <>
                           <span>•</span>

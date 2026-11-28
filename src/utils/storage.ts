@@ -1,4 +1,4 @@
-import { Bill, Expense, PaymentRecord, Product, ShopSettings, StockMovement, SupplierPurchase } from '../types';
+import { Bill, Expense, Product, ShopSettings, StockMovement, SupplierPurchase } from '../types';
 import { composePieces } from './stockLogic';
 
 const STORAGE_KEYS = {
@@ -8,7 +8,6 @@ const STORAGE_KEYS = {
   PURCHASES: 'dukaan_purchases_v1',
   SETTINGS: 'dukaan_settings_v1',
   EXPENSES: 'dukaan_expenses_v1',
-  COLLECTIONS: 'dukaan_collections_v1',
   MANUAL_DEMO_FLAG: 'dukaan_manual_demo_loaded_v1',
 };
 
@@ -565,21 +564,6 @@ export function saveStoredBills(bills: Bill[]): void {
   localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(bills));
 }
 
-export function getStoredCollections(): PaymentRecord[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.COLLECTIONS);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveStoredCollections(collections: PaymentRecord[]): void {
-  localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(collections));
-}
-
 export function getStoredMovements(): StockMovement[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.MOVEMENTS);
@@ -835,7 +819,6 @@ export interface AppBackupPayload {
   purchases?: SupplierPurchase[];
   expenses?: Expense[];
   movements?: StockMovement[];
-  collections?: PaymentRecord[];
 }
 
 export function createBackupPayload(
@@ -846,7 +829,6 @@ export function createBackupPayload(
     purchases: SupplierPurchase[];
     expenses: Expense[];
     movements: StockMovement[];
-    collections?: PaymentRecord[];
   },
   backupType: 'full' | 'bills_only' = 'full'
 ): AppBackupPayload {
@@ -858,7 +840,6 @@ export function createBackupPayload(
       exportedAt: new Date().toISOString(),
       bills: data.bills || [],
       purchases: data.purchases || [],
-      collections: data.collections || [],
     };
   }
 
@@ -873,7 +854,6 @@ export function createBackupPayload(
     purchases: data.purchases || [],
     expenses: data.expenses || [],
     movements: data.movements || [],
-    collections: data.collections || [],
   };
 }
 
@@ -898,18 +878,16 @@ export function parseAndValidateBackupJson(rawText: string): AppBackupPayload {
   const hasPurchases = Array.isArray(parsed.purchases);
   const hasExpenses = Array.isArray(parsed.expenses);
   const hasMovements = Array.isArray(parsed.movements);
-  const hasCollections = Array.isArray(parsed.collections);
 
   if (
     !hasProducts &&
     !hasBills &&
     !hasPurchases &&
     !hasExpenses &&
-    !hasMovements &&
-    !hasCollections
+    !hasMovements
   ) {
     throw new Error(
-      'This JSON file does not contain any Dukan Vyapaar data (products, bills, purchases, expenses, or collections).'
+      'This JSON file does not contain any Dukan Vyapaar data (products, bills, purchases, or expenses).'
     );
   }
 
@@ -930,7 +908,6 @@ export function parseAndValidateBackupJson(rawText: string): AppBackupPayload {
     purchases: hasPurchases ? parsed.purchases : undefined,
     expenses: hasExpenses ? parsed.expenses : undefined,
     movements: hasMovements ? parsed.movements : undefined,
-    collections: hasCollections ? parsed.collections : undefined,
   };
 }
 

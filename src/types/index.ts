@@ -52,15 +52,13 @@ export interface PaymentRecord {
   amount: number;
   paymentMethod: 'cash' | 'upi';
   notes?: string;
-  isOldPayment?: boolean; // True when collected without an existing app bill (Old Khata / Purana Udhar)
-  oldBillRef?: string;    // Optional old bill number or diary reference
   date: string;
   createdAt: string;
 }
 
 export interface Bill {
   id: string;
-  billNumber: string; // e.g. INV-2026-1001
+  billNumber: string; // e.g. INV-2026-1001 or PAD-101
   customerName: string;
   customerPhone: string;
   items: BillItem[];
@@ -71,6 +69,9 @@ export interface Bill {
   payments?: PaymentRecord[]; // Parted payment history for this specific bill
   paymentMethod: PaymentMethod;
   isUdharPaid: boolean;
+  isOldPadBill?: boolean; // True when bill is entered from an old physical pad/register
+  noStockDeduction?: boolean; // True when bill should NOT deduct or restore inventory stock
+  padNotes?: string; // Optional remark or old pad reference note
   createdAt: string;
   updatedAt?: string;
 }

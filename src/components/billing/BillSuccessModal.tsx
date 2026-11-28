@@ -77,6 +77,11 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
           </div>
           <span className="text-xs font-bold text-white/80 tracking-wide uppercase">
             {bill.billNumber}
+            {(bill.isOldPadBill || bill.noStockDeduction) && (
+              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-black/25 text-amber-200 text-[10px]">
+                {lang === 'hi' ? 'पैड बिल • No Stock Cut' : 'PAD BILL • NO STOCK CUT'}
+              </span>
+            )}
           </span>
           <h3 className="text-xl font-black mt-0.5">
             {isPartPaid ? (
@@ -86,7 +91,15 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
             )}
           </h3>
           <p className="text-xs text-white/90 mt-0.5">
-            {isPartPaid
+            {bill.isOldPadBill || bill.noStockDeduction
+              ? isPartPaid
+                ? lang === 'hi'
+                  ? `पैड बिल ₹${bill.totalAmount} • ₹${paid} जमा (गोदाम से स्टॉक नहीं कटा)`
+                  : `Pad Bill ₹${bill.totalAmount} • ₹${paid} paid (No stock deducted)`
+                : lang === 'hi'
+                ? 'पुराना पैड उधार बिल सेव हो गया (गोदाम से स्टॉक नहीं कटा)!'
+                : 'Old Pad Udhar bill saved (No stock deducted from inventory)!'
+              : isPartPaid
               ? (lang === 'hi' ? `कुल बिल ₹${bill.totalAmount} • ₹${paid} जमा हो चुका है` : `Total ₹${bill.totalAmount} • ₹${paid} paid so far`)
               : isUdhar && isFullyPaid
               ? (lang === 'hi' ? 'उधार खाता पूरा चुकता हो चुका है!' : 'Credit fully settled & cleared!')

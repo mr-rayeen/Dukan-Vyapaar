@@ -17,7 +17,6 @@ import {
 import {
   AppBackupPayload,
   getStoredBills,
-  getStoredCollections,
   getStoredExpenses,
   getStoredMovements,
   getStoredProducts,
@@ -25,7 +24,6 @@ import {
   getStoredSettings,
   resetAppToDemoData,
   saveStoredBills,
-  saveStoredCollections,
   saveStoredExpenses,
   saveStoredMovements,
   saveStoredProducts,
@@ -59,7 +57,6 @@ export default function App() {
   const [purchases, setPurchases] = useState<SupplierPurchase[]>(() => getStoredPurchases());
   const [settings, setSettings] = useState<ShopSettings>(() => getStoredSettings());
   const [expenses, setExpenses] = useState<Expense[]>(() => getStoredExpenses());
-  const [collections, setCollections] = useState<PaymentRecord[]>(() => getStoredCollections());
 
   // UI State
   const [currentTab, setCurrentTab] = useState<TabKey>('home');
@@ -291,18 +288,6 @@ export default function App() {
     }
   }, [expenses, lang]);
 
-  useEffect(() => {
-    try {
-      saveStoredCollections(collections);
-    } catch (e: any) {
-      showToast({
-        type: 'error',
-        title: lang === 'hi' ? 'कलेक्शन सेव करने में त्रुटि' : 'Failed to Save Collections',
-        message: e?.message || 'LocalStorage error',
-      });
-    }
-  }, [collections, lang]);
-
   const handleSaveExpense = (newExpense: Expense) => {
     try {
       if (!newExpense.title?.trim() || Number(newExpense.amount) <= 0) {
@@ -371,59 +356,71 @@ export default function App() {
           title: lang === 'hi' ? 'बिल खाली है!' : 'Cannot Save Empty Bill',
           message:
             lang === 'hi'
-              ? 'कृपया बिल बनाने के लिए कम से कम 1 आइटम जोड़ें।'
-              : 'Please add at least 1 item to the bill before saving.',
+              ? 'कृपया बिल बनाने के लिए कम से कम 1 आइटम या राशि जोड़ें।'
+              : 'Please add at least 1 item or bill amount before saving.',
         });
         return;
       }
 
-      // 1. Deduct Stock for all bill items
-      let updatedProducts = [...products];
-      const newMovements: StockMovement[] = [];
+      const skipStockDeduction = Boolean(newBill.noStockDeduction || newBill.isOldPadBill);
 
-      newBill.items.forEach((item) => {
-        const piecesSold = item.cartonQty * item.packSize + item.pieceQty;
+      // 1. Deduct Stock for all bill items ONLY if it is NOT an Old Pad Bill
+      if (!skipStockDeduction) {
+        let updatedProducts = [...products];
+        const newMovements: StockMovement[] = [];
 
-        updatedProducts = updatedProducts.map((p) => {
-          if (p.id === item.productId) {
-            const newTotalPieces = Math.max(0, p.totalPieces - piecesSold);
-            newMovements.push({
-              id: generateUniqueId(`mov-${item.productId}`),
-              productId: p.id,
-              productName: p.name,
-              type: 'sale',
-              cartonQty: item.cartonQty,
-              pieceQty: item.pieceQty,
-              totalPiecesDelta: -piecesSold,
-              remainingTotalPieces: newTotalPieces,
-              referenceId: newBill.billNumber,
-              timestamp: newBill.createdAt,
-            });
-            return {
-              ...p,
-              totalPieces: newTotalPieces,
-              updatedAt: new Date().toISOString(),
-            };
-          }
-          return p;
+        newBill.items.forEach((item) => {
+          const piecesSold = item.cartonQty * item.packSize + item.pieceQty;
+
+          updatedProducts = updatedProducts.map((p) => {
+            if (p.id === item.productId) {
+              const newTotalPieces = Math.max(0, p.totalPieces - piecesSold);
+              newMovements.push({
+                id: generateUniqueId(`mov-${item.productId}`),
+                productId: p.id,
+                productName: p.name,
+                type: 'sale',
+                cartonQty: item.cartonQty,
+                pieceQty: item.pieceQty,
+                totalPiecesDelta: -piecesSold,
+                remainingTotalPieces: newTotalPieces,
+                referenceId: newBill.billNumber,
+                timestamp: newBill.createdAt,
+              });
+              return {
+                ...p,
+                totalPieces: newTotalPieces,
+                updatedAt: new Date().toISOString(),
+              };
+            }
+            return p;
+          });
         });
-      });
 
-      setProducts(updatedProducts);
+        setProducts(updatedProducts);
+        setMovements([...newMovements, ...movements]);
+      }
+
       setBills([newBill, ...bills]);
-      setMovements([...newMovements, ...movements]);
       setLatestBill(newBill);
 
       showToast({
         type: 'success',
-        title:
-          lang === 'hi'
-            ? `बिल #${newBill.billNumber} सेव हो गया!`
-            : `Bill #${newBill.billNumber} Saved!`,
+        title: skipStockDeduction
+          ? lang === 'hi'
+            ? `पैड उधार बिल #${newBill.billNumber} सेव हो गया! (स्टॉक नहीं कटा)`
+            : `Pad Udhar Bill #${newBill.billNumber} Saved! (No Stock Cut)`
+          : lang === 'hi'
+          ? `बिल #${newBill.billNumber} सेव हो गया!`
+          : `Bill #${newBill.billNumber} Saved!`,
         message:
           lang === 'hi'
-            ? `${newBill.customerName || 'Cash Customer'} • ₹${newBill.totalAmount.toLocaleString('en-IN')} (${newBill.items.length} आइटम)`
-            : `${newBill.customerName || 'Cash Customer'} • ₹${newBill.totalAmount.toLocaleString('en-IN')} (${newBill.items.length} items)`,
+            ? `${newBill.customerName || 'Cash Customer'} • ₹${newBill.totalAmount.toLocaleString('en-IN')}${
+                skipStockDeduction ? ' • सिर्फ पेमेंट ट्रैक होगी' : ` (${newBill.items.length} आइटम)`
+              }`
+            : `${newBill.customerName || 'Cash Customer'} • ₹${newBill.totalAmount.toLocaleString('en-IN')}${
+                skipStockDeduction ? ' • Payment tracking only' : ` (${newBill.items.length} items)`
+              }`,
       });
     } catch (err: any) {
       showToast({
@@ -813,7 +810,7 @@ export default function App() {
     }
   };
 
-  // Handle Delete Bill (Cancel wrong bill & restore deducted stock back to godown)
+  // Handle Delete Bill (Cancel wrong bill & restore deducted stock back to godown if stock was deducted)
   const handleDeleteBill = (billId: string) => {
     try {
       const billToDelete = bills.find((b) => b.id === billId);
@@ -826,49 +823,52 @@ export default function App() {
         return;
       }
 
-      // 1. Restore stock to products
-      let updatedProducts = [...products];
-      const newMovements: StockMovement[] = [];
+      const wasNoStockDeduction = Boolean(billToDelete.noStockDeduction || billToDelete.isOldPadBill);
 
-      billToDelete.items.forEach((item) => {
-        const piecesToRestore = item.cartonQty * item.packSize + item.pieceQty;
+      // 1. Restore stock to products ONLY if stock was originally deducted
+      if (!wasNoStockDeduction) {
+        let updatedProducts = [...products];
+        const newMovements: StockMovement[] = [];
 
-        updatedProducts = updatedProducts.map((p) => {
-          if (p.id === item.productId) {
-            const restoredTotal = p.totalPieces + piecesToRestore;
-            newMovements.push({
-              id: generateUniqueId(`mov-${item.productId}`),
-              productId: p.id,
-              productName: p.name,
-              type: 'adjustment',
-              cartonQty: item.cartonQty,
-              pieceQty: item.pieceQty,
-              totalPiecesDelta: piecesToRestore,
-              remainingTotalPieces: restoredTotal,
-              referenceId: billToDelete.billNumber,
-              notes: `Bill Cancelled: ${billToDelete.billNumber} (स्टॉक वापस जोड़ा गया)`,
-              timestamp: new Date().toISOString(),
-            });
-            return {
-              ...p,
-              totalPieces: restoredTotal,
-              updatedAt: new Date().toISOString(),
-            };
-          }
-          return p;
+        billToDelete.items.forEach((item) => {
+          const piecesToRestore = item.cartonQty * item.packSize + item.pieceQty;
+
+          updatedProducts = updatedProducts.map((p) => {
+            if (p.id === item.productId) {
+              const restoredTotal = p.totalPieces + piecesToRestore;
+              newMovements.push({
+                id: generateUniqueId(`mov-${item.productId}`),
+                productId: p.id,
+                productName: p.name,
+                type: 'adjustment',
+                cartonQty: item.cartonQty,
+                pieceQty: item.pieceQty,
+                totalPiecesDelta: piecesToRestore,
+                remainingTotalPieces: restoredTotal,
+                referenceId: billToDelete.billNumber,
+                notes: `Bill Cancelled: ${billToDelete.billNumber} (स्टॉक वापस जोड़ा गया)`,
+                timestamp: new Date().toISOString(),
+              });
+              return {
+                ...p,
+                totalPieces: restoredTotal,
+                updatedAt: new Date().toISOString(),
+              };
+            }
+            return p;
+          });
         });
-      });
+
+        const updatedMovements = [...newMovements, ...movements];
+        setProducts(updatedProducts);
+        setMovements(updatedMovements);
+        saveStoredProducts(updatedProducts);
+        saveStoredMovements(updatedMovements);
+      }
 
       const updatedBills = bills.filter((b) => b.id !== billId);
-      const updatedMovements = [...newMovements, ...movements];
-
-      setProducts(updatedProducts);
       setBills(updatedBills);
-      setMovements(updatedMovements);
-
-      saveStoredProducts(updatedProducts);
       saveStoredBills(updatedBills);
-      saveStoredMovements(updatedMovements);
 
       if (latestBill?.id === billId) {
         setIsSuccessModalOpen(false);
@@ -881,10 +881,13 @@ export default function App() {
           lang === 'hi'
             ? `बिल #${billToDelete.billNumber} रद्द व डिलीट किया गया`
             : `Bill #${billToDelete.billNumber} Cancelled & Deleted`,
-        message:
-          lang === 'hi'
-            ? `${billToDelete.customerName} का बिल हटाया गया और उसका सारा स्टॉक वापस गोदाम में जोड़ दिया गया।`
-            : `Deleted bill for ${billToDelete.customerName} and restored all items back to stock.`,
+        message: wasNoStockDeduction
+          ? lang === 'hi'
+            ? `${billToDelete.customerName} का पुराना पैड बिल हटा दिया गया (स्टॉक में कोई बदलाव नहीं)।`
+            : `Deleted Old Pad bill for ${billToDelete.customerName} (Stock unchanged).`
+          : lang === 'hi'
+          ? `${billToDelete.customerName} का बिल हटाया गया और उसका सारा स्टॉक वापस गोदाम में जोड़ दिया गया।`
+          : `Deleted bill for ${billToDelete.customerName} and restored all items back to stock.`,
       });
     } catch (err: any) {
       showToast({
@@ -952,7 +955,7 @@ export default function App() {
     }
   };
 
-  // Record Part Payment or Custom Old Collection against a bill or standalone customer account
+  // Record Part Payment against an Udhar or Old Pad Udhar bill (or FIFO across customer's pending Udhar bills)
   const handleRecordPartPayment = (payment: {
     billId?: string;
     customerName: string;
@@ -960,8 +963,6 @@ export default function App() {
     amount: number;
     paymentMethod: 'cash' | 'upi';
     notes?: string;
-    isOldPayment?: boolean;
-    oldBillRef?: string;
   }) => {
     try {
       if (!payment.amount || payment.amount <= 0) {
@@ -977,41 +978,19 @@ export default function App() {
       const paymentRecord: PaymentRecord = {
         id: generateUniqueId('pay'),
         billId: payment.billId,
-        billNumber: payment.oldBillRef,
         customerName: payment.customerName,
         customerPhone: payment.customerPhone,
         amount: payment.amount,
         paymentMethod: payment.paymentMethod,
         notes: payment.notes,
-        isOldPayment: Boolean(payment.isOldPayment),
-        oldBillRef: payment.oldBillRef,
         date: nowIso,
         createdAt: nowIso,
       };
 
-      // Case 1: Explicit Old Payment / Standalone Collection without an App Bill
-      if (payment.isOldPayment) {
-        const updatedCollections = [paymentRecord, ...collections];
-        setCollections(updatedCollections);
-        saveStoredCollections(updatedCollections);
-
-        showToast({
-          type: 'success',
-          title:
-            lang === 'hi'
-              ? 'पुराना पेमेंट (Old Payment) जमा हो गया!'
-              : 'Old Payment Collected!',
-          message: `${payment.customerName} • +₹${payment.amount.toLocaleString('en-IN')} (${payment.paymentMethod.toUpperCase()})${
-            payment.notes ? ` • 📝 ${payment.notes}` : ''
-          }`,
-        });
-        return;
-      }
-
       let updatedBills = [...bills];
 
       if (payment.billId) {
-        // Case 2: Allocate to specific bill
+        // Case 1: Allocate to specific bill
         updatedBills = updatedBills.map((b) => {
           if (b.id === payment.billId) {
             const currentPaid = b.paidAmount || 0;
@@ -1031,7 +1010,7 @@ export default function App() {
           return b;
         });
       } else {
-        // Case 3: Allocate sequentially across customer's pending udhar bills (FIFO)
+        // Case 2: Allocate sequentially across customer's pending udhar bills (FIFO)
         let unallocated = payment.amount;
         const customerPendingBills = updatedBills.filter(
           (b) =>
@@ -1041,25 +1020,16 @@ export default function App() {
         );
 
         if (customerPendingBills.length === 0) {
-          // If customer has no pending bills in the app, automatically record as Old Payment so money is never lost
-          const autoOldRecord: PaymentRecord = {
-            ...paymentRecord,
-            isOldPayment: true,
-            notes:
-              payment.notes ||
-              (lang === 'hi' ? 'पुराना खाता / बिना बिल वसूली' : 'Old Balance Collection (No App Bill)'),
-          };
-          const updatedCollections = [autoOldRecord, ...collections];
-          setCollections(updatedCollections);
-          saveStoredCollections(updatedCollections);
-
           showToast({
-            type: 'success',
+            type: 'warning',
             title:
               lang === 'hi'
-                ? 'पुराना पेमेंट (बिना बिल) जमा हो गया!'
-                : 'Recorded as Old Payment (No Bill)!',
-            message: `${payment.customerName} • +₹${payment.amount.toLocaleString('en-IN')}`,
+                ? 'कोई बाकी उधार बिल नहीं मिला'
+                : 'No Pending Udhar Bill Found',
+            message:
+              lang === 'hi'
+                ? 'यदि यह पुराने पैड का बिल है, तो पहले बिलिंग टैब में "पैड का उधार (No Stock Cut)" से बिल चढ़ाएं।'
+                : 'If this is an old pad bill, please add it first in Billing using "Old Pad Udhar (No Stock Cut)".',
           });
           return;
         }
@@ -1085,24 +1055,6 @@ export default function App() {
           }
           return b;
         });
-
-        // If any excess amount remains after clearing all pending bills, store the excess as Old Payment
-        if (unallocated > 0) {
-          const excessOldRecord: PaymentRecord = {
-            ...paymentRecord,
-            id: generateUniqueId('pay-old'),
-            amount: unallocated,
-            isOldPayment: true,
-            notes:
-              payment.notes ||
-              (lang === 'hi'
-                ? 'बिल चुकता के बाद अतिरिक्त/पुराना जमा'
-                : 'Extra / Old Balance after clearing bills'),
-          };
-          const updatedCollections = [excessOldRecord, ...collections];
-          setCollections(updatedCollections);
-          saveStoredCollections(updatedCollections);
-        }
       }
 
       setBills(updatedBills);
@@ -1127,31 +1079,6 @@ export default function App() {
     }
   };
 
-  // Delete Standalone / Old Payment Record
-  const handleDeleteCollection = (collectionId: string) => {
-    try {
-      const target = collections.find((c) => c.id === collectionId);
-      const updated = collections.filter((c) => c.id !== collectionId);
-      setCollections(updated);
-      saveStoredCollections(updated);
-      showToast({
-        type: 'warning',
-        title: lang === 'hi' ? 'पुराना पेमेंट रिकॉर्ड हटाया गया' : 'Old Payment Deleted',
-        message: target
-          ? `${target.customerName} • ₹${target.amount.toLocaleString('en-IN')}`
-          : lang === 'hi'
-          ? 'पेमेंट रिकॉर्ड डिलीट कर दिया गया।'
-          : 'Old payment record removed.',
-      });
-    } catch (err: any) {
-      showToast({
-        type: 'error',
-        title: lang === 'hi' ? 'डिलीट नहीं हुआ' : 'Delete Failed',
-        message: err?.message || 'Could not delete old payment record',
-      });
-    }
-  };
-
   // Reset to Demo Data
   const handleResetDemoData = () => {
     try {
@@ -1162,7 +1089,6 @@ export default function App() {
       setPurchases(getStoredPurchases());
       setSettings(getStoredSettings());
       setExpenses(getStoredExpenses());
-      setCollections(getStoredCollections());
       setIsSettingsModalOpen(false);
       setSelectedProductForDetail(null);
       setOpenDetailWithAddStock(false);
@@ -1210,10 +1136,6 @@ export default function App() {
       if (Array.isArray(backup.movements)) {
         setMovements(backup.movements);
         saveStoredMovements(backup.movements);
-      }
-      if (Array.isArray(backup.collections)) {
-        setCollections(backup.collections);
-        saveStoredCollections(backup.collections);
       }
 
       setIsSettingsModalOpen(false);
@@ -1340,7 +1262,6 @@ export default function App() {
                       bills={bills}
                       settings={settings}
                       expenses={expenses}
-                      collections={collections}
                       onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
                       lang={lang}
                       onNavigate={(tab, subTab) => {
@@ -1413,13 +1334,11 @@ export default function App() {
                       products={products}
                       settings={settings}
                       expenses={expenses}
-                      collections={collections}
                       initialTab={initialReportSubTab}
                       onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
                       onDeleteExpense={handleDeleteExpense}
                       onSettleUdhar={handleSettleUdhar}
                       onRecordPartPayment={handleRecordPartPayment}
-                      onDeleteCollection={handleDeleteCollection}
                       onViewBill={(bill) => {
                         const fresh = bills.find((b) => b.id === bill.id) || bill;
                         setLatestBill(fresh);
@@ -1509,7 +1428,6 @@ export default function App() {
           purchases={purchases}
           expenses={expenses}
           movements={movements}
-          collections={collections}
           isOpen={isSettingsModalOpen}
           onClose={() => setIsSettingsModalOpen(false)}
           onSave={(newSettings) => {

@@ -46,11 +46,9 @@ interface ReportsScreenProps {
   products: Product[];
   settings: ShopSettings;
   expenses?: Expense[];
-  collections?: PaymentRecord[];
   initialTab?: 'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections';
   onOpenExpenseModal?: () => void;
   onDeleteExpense?: (id: string) => void;
-  onDeleteCollection?: (id: string) => void;
   onSettleUdhar: (billId: string) => void;
   onRecordPartPayment?: (payment: {
     billId?: string;
@@ -59,8 +57,6 @@ interface ReportsScreenProps {
     amount: number;
     paymentMethod: 'cash' | 'upi';
     notes?: string;
-    isOldPayment?: boolean;
-    oldBillRef?: string;
   }) => void;
   onViewBill?: (bill: Bill) => void;
   onDeleteBill?: (billId: string) => void;
@@ -72,11 +68,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   products,
   settings,
   expenses = [],
-  collections = [],
   initialTab,
   onOpenExpenseModal,
   onDeleteExpense,
-  onDeleteCollection,
   onSettleUdhar,
   onRecordPartPayment,
   onViewBill,
@@ -99,7 +93,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const [billSearchQuery, setBillSearchQuery] = useState('');
   const [deletingBillId, setDeletingBillId] = useState<string | null>(null);
   const [collectionViewMode, setCollectionViewMode] = useState<'datewise' | 'customers'>('datewise');
-  const [collectionTypeFilter, setCollectionTypeFilter] = useState<'all' | 'old' | 'bill'>('all');
 
   // Customer Ledger Modal State
   const [selectedLedgerCustomer, setSelectedLedgerCustomer] = useState<{ name: string; phone?: string } | null>(null);
@@ -114,15 +107,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   // Daily Sales calculation
   const totalSales = bills.reduce((acc, b) => acc + b.totalAmount, 0);
 
-  // Collect all part payments across bills AND standalone old payment collections
-  const allPartPayments: PaymentRecord[] = [...collections];
+  // Collect all part payments across Udhar & Old Pad Udhar bills
+  const allPartPayments: PaymentRecord[] = [];
   bills.forEach((b) => {
     if (b.payments && b.payments.length > 0) {
       allPartPayments.push(...b.payments);
     }
   });
-
-  const oldPaymentsTotal = collections.reduce((acc, p) => acc + p.amount, 0);
 
   const partPaymentsCash = allPartPayments
     .filter((p) => p.paymentMethod === 'cash')
@@ -131,6 +122,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     .filter((p) => p.paymentMethod === 'upi')
     .reduce((acc, p) => acc + p.amount, 0);
   const totalPartPaymentsCollected = allPartPayments.reduce((acc, p) => acc + p.amount, 0);
+
+  const todayStr = new Date().toDateString();
+  const todayPartPaymentsCollected = allPartPayments
+    .filter((p) => new Date(p.date || p.createdAt).toDateString() === todayStr)
+    .reduce((acc, p) => acc + p.amount, 0);
 
   const cashSales =
     bills
@@ -150,15 +146,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       return acc + Math.max(0, b.totalAmount - paid);
     }, 0);
 
-  // Total Udhar Recovered / Collected (including standalone old payments)
-  const udharRecoveredTotal =
-    bills.reduce((acc, b) => {
-      if (b.paymentMethod === 'udhar') {
-        const paid = b.paidAmount || (b.isUdharPaid ? b.totalAmount : 0);
-        return acc + paid;
-      }
-      return acc;
-    }, 0) + oldPaymentsTotal;
+  // Total Udhar Recovered / Collected
+  const udharRecoveredTotal = bills.reduce((acc, b) => {
+    if (b.paymentMethod === 'udhar') {
+      const paid = b.paidAmount || (b.isUdharPaid ? b.totalAmount : 0);
+      return acc + paid;
+    }
+    return acc;
+  }, 0);
 
   // Total Expenses calculation
   const totalExpenseAmount = expenses.reduce((acc, e) => acc + e.amount, 0);
@@ -829,10 +824,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                   onClick={() => onViewBill && onViewBill(bill)}
                                 >
                                   <div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
                                       <span className="text-xs font-extrabold text-slate-900 dark:text-white">
                                         {bill.customerName}
                                       </span>
+                                      {(bill.isOldPadBill || bill.noStockDeduction) && (
+                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                                          {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
+                                        </span>
+                                      )}
                                       <span
                                         className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
                                           !isUdhar
@@ -940,7 +940,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                           {lang === 'hi' ? 'गलत बिल हटाएं?' : 'Delete wrong bill?'}
                                         </span>
                                         <span className="text-[10px] text-rose-700 dark:text-rose-400 block">
-                                          {lang === 'hi'
+                                          {bill.isOldPadBill || bill.noStockDeduction
+                                            ? lang === 'hi'
+                                              ? 'यह पुराना पैड बिल हट जाएगा (स्टॉक में कोई बदलाव नहीं)।'
+                                              : 'Old Pad bill will be removed (stock unchanged).'
+                                            : lang === 'hi'
                                             ? 'सामान गोदाम स्टॉक में वापस जुड़ जाएगा।'
                                             : 'Items will be restored to godown stock.'}
                                         </span>
@@ -1115,9 +1119,16 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   >
                     <div className="flex items-start justify-between">
                       <div>
-                        <h4 className="text-xs font-black text-slate-900 dark:text-white">
-                          {bill.customerName}
-                        </h4>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h4 className="text-xs font-black text-slate-900 dark:text-white">
+                            {bill.customerName}
+                          </h4>
+                          {(bill.isOldPadBill || bill.noStockDeduction) && (
+                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                              {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
+                            </span>
+                          )}
+                        </div>
                         {bill.customerPhone && (
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
                             <Phone className="w-3 h-3 text-slate-400" />
@@ -1162,7 +1173,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                       <div className="p-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 rounded-lg flex items-center justify-between text-xs animate-in fade-in">
                         <span className="text-[11px] font-bold text-rose-800 dark:text-rose-300">
-                          {lang === 'hi' ? 'उधार बिल हटाएं और माल वापस लें?' : 'Delete udhar bill & restore stock?'}
+                          {bill.isOldPadBill || bill.noStockDeduction
+                            ? lang === 'hi'
+                              ? 'पुराना पैड उधार बिल हटाएं?'
+                              : 'Delete Old Pad udhar bill?'
+                            : lang === 'hi'
+                            ? 'उधार बिल हटाएं और माल वापस लें?'
+                            : 'Delete udhar bill & restore stock?'}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
@@ -1251,15 +1268,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="text-[10px] font-bold text-teal-200 uppercase tracking-wide">
-                  {lang === 'hi' ? 'ग्राहक कलेक्शन व वसूली रिकॉर्ड' : 'Customer Collections & Ledger'}
+                  {lang === 'hi' ? 'कुल उधार वसूली (Total Udhar Collections)' : 'Total Udhar Collections & Ledger'}
                 </span>
                 <div className="text-2xl font-black mt-0.5 tracking-tight text-white">
                   ₹{totalPartPaymentsCollected.toLocaleString('en-IN')}
                 </div>
                 <div className="text-[11px] text-teal-100 mt-0.5 font-medium">
                   {lang === 'hi'
-                    ? 'बिल वसूली + पुराना पेमेंट (Total Collected Money)'
-                    : 'Total Bill Recovery + Old Payments Collected'}
+                    ? `${allPartPayments.length} किश्त जमा (ऐप व पैड उधार बिल वसूली)`
+                    : `${allPartPayments.length} Payments Collected against Udhar & Pad Bills`}
                 </div>
               </div>
 
@@ -1269,7 +1286,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 className="px-3 py-2 bg-white text-teal-900 hover:bg-teal-50 text-xs font-black rounded-xl shadow-xs active:scale-95 transition flex items-center gap-1.5 shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 text-teal-600" />
-                <span>{lang === 'hi' ? 'पेमेंट / पुराना जमा' : 'Collect Pay'}</span>
+                <span>{lang === 'hi' ? 'पेमेंट जमा करें' : 'Collect Pay'}</span>
               </button>
             </div>
 
@@ -1277,13 +1294,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-teal-600/50 text-[11px]">
               <div className="bg-black/20 p-2 rounded-xl">
                 <span className="text-[10px] text-teal-200 block font-bold">
-                  {lang === 'hi' ? 'आज का कलेक्शन' : "Today's Collection"}
+                  {lang === 'hi' ? 'आज की वसूली' : "Today's Collection"}
                 </span>
                 <span className="font-black text-sm text-emerald-300">
-                  ₹{allPartPayments
-                    .filter((p) => new Date(p.createdAt || p.date).toDateString() === new Date().toDateString())
-                    .reduce((acc, p) => acc + p.amount, 0)
-                    .toLocaleString('en-IN')}
+                  ₹{todayPartPaymentsCollected.toLocaleString('en-IN')}
                 </span>
               </div>
 
@@ -1291,17 +1305,17 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 <span className="text-[10px] text-teal-200 block font-bold">
                   {lang === 'hi' ? 'नकद / UPI जमा' : 'Cash / UPI'}
                 </span>
-                <span className="font-black text-xs text-white block">
+                <span className="font-black text-xs text-white block mt-0.5">
                   ₹{partPaymentsCash.toLocaleString('en-IN')} / ₹{partPaymentsUpi.toLocaleString('en-IN')}
                 </span>
               </div>
 
-              <div className="bg-purple-950/60 border border-purple-400/30 p-2 rounded-xl">
-                <span className="text-[10px] text-purple-200 block font-bold">
-                  {lang === 'hi' ? 'पुराना पेमेंट (No Bill)' : 'Old Pay (No Bill)'}
+              <div className="bg-amber-950/50 border border-amber-400/30 p-2 rounded-xl">
+                <span className="text-[10px] text-amber-200 block font-bold">
+                  {lang === 'hi' ? 'कुल बाकी उधार' : 'Pending Udhar'}
                 </span>
-                <span className="font-black text-sm text-purple-200">
-                  ₹{collections.reduce((acc, c) => acc + c.amount, 0).toLocaleString('en-IN')}
+                <span className="font-black text-sm text-amber-200">
+                  ₹{udharTotal.toLocaleString('en-IN')}
                 </span>
               </div>
             </div>
@@ -1315,8 +1329,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 type="text"
                 placeholder={
                   lang === 'hi'
-                    ? 'ग्राहक नाम, मोबाइल, रिमार्क (Remark), पुराना बिल या तारीख खोजें...'
-                    : 'Search by customer, phone, remark, old bill ref or date...'
+                    ? 'ग्राहक नाम, मोबाइल, बिल नं, रिमार्क या तारीख खोजें...'
+                    : 'Search by customer, phone, bill #, remark or date...'
                 }
                 value={udharFilterQuery}
                 onChange={(e) => setUdharFilterQuery(e.target.value)}
@@ -1331,49 +1345,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   <X className="w-4 h-4" />
                 </button>
               )}
-            </div>
-
-            {/* Filter Chips: All vs Old Payments (Without Bill) vs App Bill Payments */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              <button
-                type="button"
-                onClick={() => setCollectionTypeFilter('all')}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition flex items-center gap-1 ${
-                  collectionTypeFilter === 'all'
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
-                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <span>{lang === 'hi' ? 'सभी पेमेंट (All)' : 'All Payments'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCollectionTypeFilter('old')}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition flex items-center gap-1 ${
-                  collectionTypeFilter === 'old'
-                    ? 'bg-purple-700 text-white shadow-2xs'
-                    : 'bg-purple-50 dark:bg-purple-950/50 text-purple-800 dark:text-purple-300 border border-purple-200 dark:border-purple-800'
-                }`}
-              >
-                <span>
-                  {lang === 'hi'
-                    ? `पुराना पेमेंट / बिना बिल (${collections.length})`
-                    : `Old Payments / No Bill (${collections.length})`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCollectionTypeFilter('bill')}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition flex items-center gap-1 ${
-                  collectionTypeFilter === 'bill'
-                    ? 'bg-teal-700 text-white shadow-2xs'
-                    : 'bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800'
-                }`}
-              >
-                <span>{lang === 'hi' ? 'ऐप बिल वसूली (With Bill)' : 'App Bill Recovery'}</span>
-              </button>
             </div>
 
             {/* Toggle between Date-wise Received Payments (Default) and Customer Summary */}
@@ -1428,8 +1399,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 billsCount: number;
                 pendingBillsCount: number;
                 partPaymentsCount: number;
-                oldPaymentsCount: number;
-                oldPaymentsTotal: number;
                 partPaymentCash: number;
                 partPaymentUpi: number;
                 totalCollected: number;
@@ -1438,7 +1407,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               }
             >();
 
-            // 2. Build flat list of all received payment entries across all dates
+            // 2. Build flat list of all received collection entries (Udhar & Old Pad Udhar recoveries)
             interface ReceivedPaymentItem {
               id: string;
               billId?: string;
@@ -1450,8 +1419,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               notes: string;
               timestamp: string;
               isPartPayment: boolean;
-              isOldPayment?: boolean;
-              oldBillRef?: string;
+              isPadBill?: boolean;
             }
 
             const allReceivedPayments: ReceivedPaymentItem[] = [];
@@ -1468,8 +1436,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 billsCount: 0,
                 pendingBillsCount: 0,
                 partPaymentsCount: 0,
-                oldPaymentsCount: 0,
-                oldPaymentsTotal: 0,
                 partPaymentCash: 0,
                 partPaymentUpi: 0,
                 totalCollected: 0,
@@ -1513,8 +1479,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       (lang === 'hi' ? 'उधार किश्त जमा (Part Payment)' : 'Part Payment Received'),
                     timestamp: pTime,
                     isPartPayment: true,
-                    isOldPayment: Boolean(p.isOldPayment),
-                    oldBillRef: p.oldBillRef,
+                    isPadBill: Boolean(b.isOldPadBill || b.noStockDeduction),
                   });
                 });
               }
@@ -1546,112 +1511,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     notes: lang === 'hi' ? 'पूर्ण उधार चुकता (Full Settlement)' : 'Full Udhar Settled',
                     timestamp: sTime,
                     isPartPayment: true,
+                    isPadBill: Boolean(b.isOldPadBill || b.noStockDeduction),
                   });
                 }
               } else {
-                // Direct cash or UPI sale collected at billing time
+                // Direct cash or UPI sale at billing time (tracked for customer ledger totalBought/totalPaid, not an udhar collection)
                 existing.totalPaid += b.totalAmount;
-                existing.totalCollected += b.totalAmount;
-                if (b.paymentMethod === 'cash') {
-                  existing.partPaymentCash += b.totalAmount;
-                } else {
-                  existing.partPaymentUpi += b.totalAmount;
-                }
-                if (new Date(b.createdAt).getTime() > new Date(existing.lastPaymentDate).getTime()) {
-                  existing.lastPaymentDate = b.createdAt;
-                }
-                if (!b.payments || b.payments.length === 0) {
-                  allReceivedPayments.push({
-                    id: `direct-${b.id}`,
-                    billId: b.id,
-                    billNumber: b.billNumber,
-                    customerName: b.customerName,
-                    customerPhone: b.customerPhone,
-                    amount: b.totalAmount,
-                    paymentMethod: b.paymentMethod === 'upi' ? 'upi' : 'cash',
-                    notes: lang === 'hi' ? 'नकद / तुरंत बिल भुगतान' : 'Paid at Billing',
-                    timestamp: b.createdAt,
-                    isPartPayment: false,
-                  });
-                }
               }
 
               customerMap.set(key, existing);
-            });
-
-            // 3. Merge Standalone / Old Payments (collected without any bill in the app)
-            collections.forEach((c) => {
-              const key = (c.customerName || 'Customer').trim().toLowerCase();
-              const cTime = c.createdAt || c.date || new Date().toISOString();
-              const existing = customerMap.get(key) || {
-                name: c.customerName || 'Customer',
-                phone: c.customerPhone,
-                totalBought: 0,
-                totalPaid: 0,
-                totalDue: 0,
-                billsCount: 0,
-                pendingBillsCount: 0,
-                partPaymentsCount: 0,
-                oldPaymentsCount: 0,
-                oldPaymentsTotal: 0,
-                partPaymentCash: 0,
-                partPaymentUpi: 0,
-                totalCollected: 0,
-                lastPaymentDate: cTime,
-                latestPaymentNote: c.notes,
-              };
-
-              if (!existing.phone && c.customerPhone) existing.phone = c.customerPhone;
-              existing.partPaymentsCount += 1;
-              existing.oldPaymentsCount += 1;
-              existing.oldPaymentsTotal += c.amount;
-              existing.totalCollected += c.amount;
-              existing.totalPaid += c.amount;
-              if (c.paymentMethod === 'cash') {
-                existing.partPaymentCash += c.amount;
-              } else {
-                existing.partPaymentUpi += c.amount;
-              }
-              if (
-                !existing.lastPaymentDate ||
-                new Date(cTime).getTime() > new Date(existing.lastPaymentDate).getTime()
-              ) {
-                existing.lastPaymentDate = cTime;
-                if (c.notes) existing.latestPaymentNote = c.notes;
-              }
-
-              customerMap.set(key, existing);
-
-              allReceivedPayments.push({
-                id: c.id,
-                billId: undefined,
-                billNumber:
-                  c.oldBillRef ||
-                  c.billNumber ||
-                  (lang === 'hi' ? 'पुराना खाता (बिना बिल)' : 'Old Khata (No Bill)'),
-                customerName: c.customerName,
-                customerPhone: c.customerPhone,
-                amount: c.amount,
-                paymentMethod: c.paymentMethod,
-                notes:
-                  c.notes ||
-                  (lang === 'hi' ? 'पुराना बकाया पेमेंट जमा' : 'Old Balance Payment Collected'),
-                timestamp: cTime,
-                isPartPayment: true,
-                isOldPayment: true,
-                oldBillRef: c.oldBillRef,
-              });
             });
 
             // MODE 1: DATE-WISE PAYMENTS (Latest payment on top, grouped under each Date header)
             if (collectionViewMode === 'datewise') {
               let filteredPayments = [...allReceivedPayments];
-
-              if (collectionTypeFilter === 'old') {
-                filteredPayments = filteredPayments.filter((p) => Boolean(p.isOldPayment));
-              } else if (collectionTypeFilter === 'bill') {
-                filteredPayments = filteredPayments.filter((p) => !p.isOldPayment);
-              }
 
               if (udharFilterQuery.trim()) {
                 const q = udharFilterQuery.toLowerCase().trim();
@@ -1668,7 +1541,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     p.customerName.toLowerCase().includes(q) ||
                     (p.customerPhone && p.customerPhone.includes(q)) ||
                     p.billNumber.toLowerCase().includes(q) ||
-                    (p.oldBillRef && p.oldBillRef.toLowerCase().includes(q)) ||
                     p.notes.toLowerCase().includes(q) ||
                     dateFormatted.includes(q)
                   );
@@ -1765,7 +1637,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       <Wallet className="w-8 h-8 mx-auto mb-2 opacity-40 text-teal-600" />
                       <p className="font-bold text-xs">
                         {lang === 'hi'
-                          ? 'कोई पेमेंट रिकॉर्ड नहीं मिला। ऊपर "+ पेमेंट / पुराना जमा" से जोड़ें।'
+                          ? 'कोई पेमेंट रिकॉर्ड नहीं मिला। ऊपर "+ पेमेंट जमा करें" से जोड़ें।'
                           : 'No payment records found. Tap "+ Collect Pay" above to add.'}
                       </p>
                     </div>
@@ -1811,20 +1683,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                     phone: pay.customerPhone,
                                   })
                                 }
-                                className={`p-3 rounded-xl hover:shadow-sm cursor-pointer transition active:scale-99 flex items-start justify-between gap-2.5 group ${
-                                  pay.isOldPayment
-                                    ? 'bg-purple-50/50 dark:bg-purple-950/30 border-2 border-purple-300 dark:border-purple-800 hover:border-purple-500'
-                                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-teal-500'
-                                }`}
+                                className="p-3 rounded-xl hover:shadow-sm cursor-pointer transition active:scale-99 flex items-start justify-between gap-2.5 group bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-teal-500"
                               >
                                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                  <div
-                                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition ${
-                                      pay.isOldPayment
-                                        ? 'bg-purple-100 dark:bg-purple-900/70 text-purple-700 dark:text-purple-300'
-                                        : 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400'
-                                    }`}
-                                  >
+                                  <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400">
                                     <ArrowDownRight className="w-4 h-4" />
                                   </div>
 
@@ -1842,17 +1704,16 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                       >
                                         {pay.paymentMethod}
                                       </span>
-                                      {pay.isOldPayment ? (
-                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-purple-600 text-white shadow-2xs">
-                                          {lang === 'hi'
-                                            ? 'पुराना पेमेंट / बिना बिल'
-                                            : 'OLD PAY (NO BILL)'}
+                                      {pay.isPadBill && (
+                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                                          PAD BILL
                                         </span>
-                                      ) : pay.isPartPayment ? (
+                                      )}
+                                      {pay.isPartPayment && (
                                         <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
                                           {lang === 'hi' ? 'बिल वसूली' : 'Recovery'}
                                         </span>
-                                      ) : null}
+                                      )}
                                     </div>
 
                                     <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
@@ -1863,33 +1724,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                         })}
                                       </span>
                                       <span>•</span>
-                                      <span
-                                        className={`font-mono font-semibold ${
-                                          pay.isOldPayment
-                                            ? 'text-purple-700 dark:text-purple-300'
-                                            : 'text-blue-600 dark:text-blue-400'
-                                        }`}
-                                      >
+                                      <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
                                         {pay.billNumber}
                                       </span>
                                     </div>
 
-                                    {/* Distinct Remark Box for Old Payment or Notes */}
                                     {pay.notes && (
-                                      <div
-                                        className={`mt-1.5 px-2 py-1 rounded-lg text-[10px] font-bold flex items-start gap-1 ${
-                                          pay.isOldPayment
-                                            ? 'bg-purple-100/90 dark:bg-purple-900/50 text-purple-900 dark:text-purple-100 border border-purple-300 dark:border-purple-700'
-                                            : 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300'
-                                        }`}
-                                      >
-                                        <span className="shrink-0">
-                                          {pay.isOldPayment
-                                            ? lang === 'hi'
-                                              ? '📝 रिमार्क:'
-                                              : '📝 Remark:'
-                                            : '💬'}
-                                        </span>
+                                      <div className="mt-1.5 px-2 py-1 rounded-lg text-[10px] font-bold flex items-start gap-1 bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">
+                                        <span className="shrink-0">💬</span>
                                         <span className="break-words">{pay.notes}</span>
                                       </div>
                                     )}
@@ -1897,39 +1739,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                 </div>
 
                                 <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                                  <span
-                                    className={`text-sm font-black block ${
-                                      pay.isOldPayment
-                                        ? 'text-purple-700 dark:text-purple-300'
-                                        : 'text-emerald-600 dark:text-emerald-400'
-                                    }`}
-                                  >
+                                  <span className="text-sm font-black block text-emerald-600 dark:text-emerald-400">
                                     +₹{pay.amount.toLocaleString('en-IN')}
                                   </span>
-                                  {pay.isOldPayment ? (
-                                    <div className="flex items-center gap-1">
-                                      <span className="text-[9px] font-extrabold text-purple-700 dark:text-purple-300 bg-purple-100 dark:bg-purple-950 px-1.5 py-0.5 rounded">
-                                        {lang === 'hi' ? 'अलग खाता' : 'Old Record'}
-                                      </span>
-                                      {onDeleteCollection && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            onDeleteCollection(pay.id);
-                                          }}
-                                          title={
-                                            lang === 'hi'
-                                              ? 'यह पुराना पेमेंट रिकॉर्ड हटाएं'
-                                              : 'Delete old payment record'
-                                          }
-                                          className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  ) : remainingCustomerDue > 0 ? (
+                                  {remainingCustomerDue > 0 ? (
                                     <span className="text-[9px] font-extrabold text-rose-600 dark:text-rose-400 block">
                                       {lang === 'hi' ? 'शेष बाकी:' : 'Bal Due:'} ₹
                                       {remainingCustomerDue.toLocaleString('en-IN')}
@@ -1953,11 +1766,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
             // MODE 2: CUSTOMER-WISE COLLECTION SUMMARY (Sorted by latest payment date first)
             let customerList = Array.from(customerMap.values());
-            if (collectionTypeFilter === 'old') {
-              customerList = customerList.filter((c) => c.oldPaymentsCount > 0);
-            } else if (collectionTypeFilter === 'bill') {
-              customerList = customerList.filter((c) => c.billsCount > 0);
-            }
 
             if (udharFilterQuery.trim()) {
               const q = udharFilterQuery.toLowerCase();
@@ -2019,13 +1827,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                               {cust.pendingBillsCount > 0 && (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
                                   {cust.pendingBillsCount} {lang === 'hi' ? 'बिल बकाया' : 'due'}
-                                </span>
-                              )}
-                              {cust.oldPaymentsCount > 0 && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800">
-                                  {cust.oldPaymentsCount}{' '}
-                                  {lang === 'hi' ? 'पुराना पेमेंट' : 'Old Pay'} (₹
-                                  {cust.oldPaymentsTotal.toLocaleString('en-IN')})
                                 </span>
                               )}
                             </div>
@@ -2200,7 +2001,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           customerName={selectedLedgerCustomer.name}
           customerPhone={selectedLedgerCustomer.phone}
           bills={bills}
-          collections={collections}
           onOpenPartPayment={(targetBill, name, phone) => {
             setActivePaymentTarget({
               bill: targetBill,
@@ -2222,7 +2022,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           customerName={activePaymentTarget.customerName}
           customerPhone={activePaymentTarget.customerPhone}
           bills={bills}
-          collections={collections}
           onRecordPayment={(payment) => {
             if (onRecordPartPayment) {
               onRecordPartPayment(payment);

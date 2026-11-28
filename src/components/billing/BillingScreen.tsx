@@ -21,6 +21,10 @@ import {
   ShoppingCart,
   X,
   ChevronRight,
+  BookOpen,
+  ShieldCheck,
+  Calendar,
+  FileText,
 } from 'lucide-react';
 
 interface BillingScreenProps {
@@ -39,6 +43,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   onOpenSuccessModal,
   isBarsHidden = false,
 }) => {
+  // Billing Mode: normal sale bill vs old pad udhar bill (no stock deduction)
+  const [isOldPadBill, setIsOldPadBill] = useState<boolean>(false);
+
   // Search & Cart state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -53,11 +60,36 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   const [discount, setDiscount] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Old Pad Udhar specific fields
+  const [customPadBillNo, setCustomPadBillNo] = useState<string>('');
+  const [padBillDate, setPadBillDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+  });
+  const [directPadTotal, setDirectPadTotal] = useState<string>('');
+  const [alreadyPaidOnPad, setAlreadyPaidOnPad] = useState<string>('');
+  const [alreadyPaidMethod, setAlreadyPaidMethod] = useState<'cash' | 'upi'>('cash');
+  const [padNotes, setPadNotes] = useState<string>('');
+
   // Auto-generate Bill Number based on timestamp / random sequence
+  const [billSeq, setBillSeq] = useState(() => Math.floor(1000 + Math.random() * 9000));
   const currentBillNumber = useMemo(() => {
-    const randomSeq = Math.floor(1000 + Math.random() * 9000);
-    return `INV-${new Date().getFullYear()}-${randomSeq}`;
-  }, []);
+    if (isOldPadBill) {
+      return customPadBillNo.trim() || `PAD-${new Date().getFullYear()}-${billSeq}`;
+    }
+    return `INV-${new Date().getFullYear()}-${billSeq}`;
+  }, [isOldPadBill, customPadBillNo, billSeq]);
+
+  // Switch between Normal Bill and Old Pad Udhar Bill mode
+  const handleToggleOldPadMode = (enablePadMode: boolean) => {
+    setIsOldPadBill(enablePadMode);
+    if (enablePadMode) {
+      setPaymentMethod('udhar');
+    }
+    setErrorMessage(null);
+  };
 
   // Filter products for quick search
   const filteredProducts = useMemo(() => {
@@ -197,8 +229,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     }
   };
 
-  // Validation: Check if any item exceeds available pieces in stock!
+  // Validation: Check if any item exceeds available pieces in stock (Bypassed for Old Pad Bills!)
   const stockValidation = useMemo(() => {
+    if (isOldPadBill) {
+      return { isValid: true };
+    }
     for (const item of cart) {
       const product = products.find((p) => p.id === item.productId);
       if (!product) continue;
@@ -215,7 +250,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       }
     }
     return { isValid: true };
-  }, [cart, products, lang]);
+  }, [cart, products, lang, isOldPadBill]);
 
   // Calculations
   const subtotal = useMemo(() => {
@@ -226,6 +261,20 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     return Math.max(0, Math.round(subtotal - (discount || 0)));
   }, [subtotal, discount]);
 
+  // Effective Pad Bill Total (either from cart items if cart has items, or from directPadTotal input)
+  const effectivePadTotal = useMemo(() => {
+    if (cart.length > 0) return grandTotal;
+    return Math.max(0, Math.round(parseFloat(directPadTotal) || 0));
+  }, [cart.length, grandTotal, directPadTotal]);
+
+  const parsedAlreadyPaid = useMemo(() => {
+    return Math.max(0, Math.round(parseFloat(alreadyPaidOnPad) || 0));
+  }, [alreadyPaidOnPad]);
+
+  const remainingPadDue = useMemo(() => {
+    return Math.max(0, effectivePadTotal - parsedAlreadyPaid);
+  }, [effectivePadTotal, parsedAlreadyPaid]);
+
   const totalCartBoxes = useMemo(
     () => cart.reduce((acc, item) => acc + item.cartonQty, 0),
     [cart]
@@ -235,8 +284,174 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     [cart]
   );
 
-  // Submit and Save Bill
+  // Submit and Save Bill (Works for both Normal Bills & Old Pad Udhar Bills)
   const handleSubmitBill = () => {
+    // Special flow if Old Pad Udhar Mode is active
+    if (isOldPadBill) {
+      if (!customerName.trim()) {
+        const msg =
+          lang === 'hi'
+            ? 'उधार खाते के लिए ग्राहक का नाम लिखना ज़रूरी है!'
+            : 'Customer name is required for an Old Pad Udhar bill!';
+        setErrorMessage(msg);
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'ग्राहक का नाम लिखें' : 'Customer Name Required',
+          message: msg,
+        });
+        return;
+      }
+
+      if (cart.length > 0) {
+        const zeroQtyItem = cart.find((it) => it.cartonQty <= 0 && it.pieceQty <= 0);
+        if (zeroQtyItem) {
+          const msg =
+            lang === 'hi'
+              ? `"${zeroQtyItem.productName}" की मात्रा 0 है! कृपया बॉक्स या लड़ी संख्या भरें।`
+              : `"${zeroQtyItem.productName}" has 0 quantity! Please enter Box or Ladi quantity.`;
+          setErrorMessage(msg);
+          showToast({
+            type: 'error',
+            title: lang === 'hi' ? 'मात्रा (Quantity) गलत है' : 'Invalid Item Quantity',
+            message: msg,
+          });
+          return;
+        }
+      } else if (effectivePadTotal <= 0) {
+        const msg =
+          lang === 'hi'
+            ? 'कृपया पैड बिल की कुल राशि (₹) दर्ज करें या नीचे लिस्ट से सामान चुनें।'
+            : 'Please enter the total Pad Bill amount (₹) or select products from the list below.';
+        setErrorMessage(msg);
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'बिल राशि खाली है' : 'Bill Amount Required',
+          message: msg,
+        });
+        return;
+      }
+
+      if (parsedAlreadyPaid > effectivePadTotal) {
+        const msg =
+          lang === 'hi'
+            ? `पहले से जमा राशि (₹${parsedAlreadyPaid}) कुल बिल (₹${effectivePadTotal}) से ज़्यादा नहीं हो सकती!`
+            : `Already paid amount (₹${parsedAlreadyPaid}) cannot exceed total bill (₹${effectivePadTotal})!`;
+        setErrorMessage(msg);
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'जमा राशि गलत है' : 'Invalid Paid Amount',
+          message: msg,
+        });
+        return;
+      }
+
+      // Build items: either selected cart items OR a synthetic Pad Bill summary item
+      const finalItems: BillItem[] =
+        cart.length > 0
+          ? [...cart]
+          : [
+              {
+                productId: 'old-pad-bill-item',
+                productName:
+                  padNotes.trim() ||
+                  (lang === 'hi'
+                    ? 'पुराना पैड उधार बिल (Old Pad Bill)'
+                    : 'Old Pad Udhar Bill Items'),
+                packSize: 1,
+                cartonQty: 0,
+                pieceQty: 1,
+                totalPieces: 1,
+                cartonPrice: effectivePadTotal,
+                piecePrice: effectivePadTotal,
+                totalAmount: effectivePadTotal,
+              },
+            ];
+
+      // Construct createdAt from chosen padBillDate (or current ISO if today)
+      let createdIso = new Date().toISOString();
+      if (padBillDate) {
+        const todayKey = `${new Date().getFullYear()}-${String(
+          new Date().getMonth() + 1
+        ).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+        if (padBillDate !== todayKey) {
+          const parsedDate = new Date(`${padBillDate}T12:00:00`);
+          if (!isNaN(parsedDate.getTime())) {
+            createdIso = parsedDate.toISOString();
+          }
+        }
+      }
+
+      const billId = generateUniqueId('bill');
+      const initialPayments =
+        parsedAlreadyPaid > 0
+          ? [
+              {
+                id: generateUniqueId('pay'),
+                billId,
+                billNumber: currentBillNumber,
+                customerName: customerName.trim(),
+                customerPhone: customerPhone.trim() || undefined,
+                amount: parsedAlreadyPaid,
+                paymentMethod: alreadyPaidMethod,
+                notes:
+                  lang === 'hi'
+                    ? 'पैड में पहले से जमा (Already Paid on Pad)'
+                    : 'Already Paid on Old Pad',
+                date: createdIso,
+                createdAt: createdIso,
+              },
+            ]
+          : [];
+
+      const newPadBill: Bill = {
+        id: billId,
+        billNumber: currentBillNumber,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        items: finalItems,
+        subtotal: cart.length > 0 ? subtotal : effectivePadTotal,
+        discount: cart.length > 0 ? discount || 0 : 0,
+        totalAmount: effectivePadTotal,
+        paidAmount: parsedAlreadyPaid,
+        payments: initialPayments,
+        paymentMethod: 'udhar',
+        isUdharPaid: parsedAlreadyPaid >= effectivePadTotal,
+        isOldPadBill: true,
+        noStockDeduction: true,
+        padNotes: padNotes.trim() || undefined,
+        createdAt: createdIso,
+      };
+
+      onSaveBill(newPadBill);
+
+      try {
+        confetti({
+          particleCount: 45,
+          spread: 55,
+          origin: { y: 0.8 },
+        });
+      } catch {
+        // ignore
+      }
+
+      // Reset form
+      setCart([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      setDiscount(0);
+      setCustomPadBillNo('');
+      setDirectPadTotal('');
+      setAlreadyPaidOnPad('');
+      setPadNotes('');
+      setErrorMessage(null);
+      setIsCartOpen(false);
+      setBillSeq(Math.floor(1000 + Math.random() * 9000));
+
+      onOpenSuccessModal(newPadBill);
+      return;
+    }
+
+    // Normal Sale Bill flow
     if (cart.length === 0) {
       const msg =
         lang === 'hi'
@@ -314,6 +529,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setDiscount(0);
     setErrorMessage(null);
     setIsCartOpen(false);
+    setBillSeq(Math.floor(1000 + Math.random() * 9000));
 
     // Open Success Modal (WhatsApp share, Print, PDF)
     onOpenSuccessModal(newBill);
@@ -321,32 +537,335 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
   return (
     <div className="space-y-3 pb-36">
-      {/* Compact Top Header Bar */}
-      <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 shadow-2xs flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-            {lang === 'hi' ? 'नया बिल (Billing)' : 'New Sale Bill'}
-          </h2>
-          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800">
-            {currentBillNumber}
-          </span>
+      {/* Compact Top Header Bar with Sleek Mode Switcher (New Sale Bill vs Old Pad Udhar Bill) */}
+      <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 shadow-2xs space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+              {isOldPadBill
+                ? lang === 'hi'
+                  ? 'पुराना पैड उधार बिल'
+                  : 'Old Pad Udhar Bill'
+                : lang === 'hi'
+                ? 'नया बिल (Billing)'
+                : 'New Sale Bill'}
+            </h2>
+            <span
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+                isOldPadBill
+                  ? 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800'
+                  : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200 dark:border-emerald-800'
+              }`}
+            >
+              {currentBillNumber}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsCartOpen(true)}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-800 dark:text-slate-100 transition active:scale-95 flex items-center gap-1.5 text-xs font-extrabold shrink-0"
+          >
+            <ShoppingCart className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>{lang === 'hi' ? 'कार्ट' : 'Cart'}</span>
+            <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+              {cart.length}
+            </span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsCartOpen(true)}
-          className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-800 dark:text-slate-100 transition active:scale-95 flex items-center gap-1.5 text-xs font-extrabold"
-        >
-          <ShoppingCart className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span>{lang === 'hi' ? 'कार्ट' : 'Cart'}</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-            {cart.length}
-          </span>
-        </button>
+        {/* Sleek 2-Mode Pill Toggle */}
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => handleToggleOldPadMode(false)}
+            className={`py-1.5 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
+              !isOldPadBill
+                ? 'bg-emerald-600 text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <ShoppingCart className="w-3.5 h-3.5" />
+            <span>{lang === 'hi' ? 'नया बिल (स्टॉक कटेगा)' : 'New Bill (Stock Cut)'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleOldPadMode(true)}
+            className={`py-1.5 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition ${
+              isOldPadBill
+                ? 'bg-amber-600 text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>{lang === 'hi' ? 'पैड उधार (No Stock Cut)' : 'Old Pad Udhar (No Cut)'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Sleek Old Pad Udhar Quick Entry Card (Only shown when Old Pad Udhar mode is active) */}
+      <AnimatePresence>
+        {isOldPadBill && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.18 }}
+            className="bg-amber-50/70 dark:bg-amber-950/30 border-2 border-amber-300 dark:border-amber-800/80 rounded-2xl p-3.5 shadow-2xs space-y-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+                  <BookOpen className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>
+                      {lang === 'hi'
+                        ? 'पुराना पैड उधार बिल चढ़ाएं'
+                        : 'Add Old Pad Udhar Bill'}
+                    </span>
+                  </h3>
+                  <p className="text-[10px] font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                    <span>
+                      {lang === 'hi'
+                        ? 'गोदाम से स्टॉक बिल्कुल नहीं कटेगा • सिर्फ उधार व पेमेंट ट्रैक होगी'
+                        : 'Inventory stock will NOT decrease • Tracks Udhar & Part Payments'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Customer Name & Phone */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="relative">
+                <User className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  placeholder={
+                    lang === 'hi' ? 'ग्राहक का नाम (ज़रूरी) *' : 'Customer Name (Required) *'
+                  }
+                  value={customerName}
+                  onChange={(e) => {
+                    setCustomerName(e.target.value);
+                    setErrorMessage(null);
+                  }}
+                  className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl pl-8 pr-2.5 py-2 text-xs font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+                />
+              </div>
+              <div className="relative">
+                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="tel"
+                  placeholder={lang === 'hi' ? 'मोबाइल नंबर (Optional)' : 'Phone Number (Optional)'}
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-2.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+                />
+              </div>
+            </div>
+
+            {/* Pad Bill No & Old Bill Date */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative">
+                <FileText className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  placeholder={
+                    lang === 'hi' ? 'पैड बिल नं. (जैसे PAD-12)' : 'Pad Bill No. (e.g. PAD-12)'
+                  }
+                  value={customPadBillNo}
+                  onChange={(e) => setCustomPadBillNo(e.target.value)}
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-2.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+                />
+              </div>
+              <div className="relative">
+                <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="date"
+                  value={padBillDate}
+                  onChange={(e) => setPadBillDate(e.target.value)}
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-2 py-2 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-amber-600"
+                />
+              </div>
+            </div>
+
+            {/* Bill Amount: Either from Cart items OR Direct Pad Bill Total input */}
+            {cart.length > 0 ? (
+              <div className="bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 block">
+                    {lang === 'hi'
+                      ? `नीचे लिस्ट से ${cart.length} सामान चुने गए हैं (स्टॉक नहीं कटेगा)`
+                      : `${cart.length} items selected from list below (No stock cut)`}
+                  </span>
+                  <span className="text-sm font-black text-slate-900 dark:text-white">
+                    {lang === 'hi' ? 'कुल पैड बिल:' : 'Total Pad Bill:'} ₹
+                    {grandTotal.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsCartOpen(true)}
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[11px] font-extrabold hover:bg-amber-200 transition"
+                >
+                  {lang === 'hi' ? 'सामान देखें' : 'Edit Items'}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-extrabold text-slate-600 dark:text-slate-300 block mb-1">
+                    {lang === 'hi'
+                      ? 'कुल पैड बिल राशि ₹ (या नीचे से सामान चुनें) *'
+                      : 'Total Pad Bill Amount ₹ (or pick items below) *'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder={lang === 'hi' ? 'जैसे: 3500' : 'e.g. 3500'}
+                    value={directPadTotal}
+                    onChange={(e) => {
+                      setDirectPadTotal(e.target.value);
+                      setErrorMessage(null);
+                    }}
+                    className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl px-3 py-2 text-xs font-black text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-extrabold text-slate-600 dark:text-slate-300 block mb-1">
+                    {lang === 'hi'
+                      ? 'सामान विवरण / रिमार्क (Optional)'
+                      : 'Items Summary / Remark (Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={
+                      lang === 'hi'
+                        ? 'जैसे: पुराना पैड बिल / किराना सामान'
+                        : 'e.g. Old Pad Kirana Items'
+                    }
+                    value={padNotes}
+                    onChange={(e) => setPadNotes(e.target.value)}
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Optional: Already Paid Part Payment on Pad */}
+            <div className="bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                  {lang === 'hi'
+                    ? 'पैड में पहले से जमा राशि ₹ (अगर कुछ जमा हुआ हो):'
+                    : 'Already Paid on Pad ₹ (if partial paid earlier):'}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={alreadyPaidOnPad}
+                    onChange={(e) => {
+                      setAlreadyPaidOnPad(e.target.value);
+                      setErrorMessage(null);
+                    }}
+                    className="w-24 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-black text-emerald-700 dark:text-emerald-400 focus:outline-none focus:border-amber-600"
+                  />
+                  {parsedAlreadyPaid > 0 && (
+                    <div className="flex rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setAlreadyPaidMethod('cash')}
+                        className={`px-2 py-1 ${
+                          alreadyPaidMethod === 'cash'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Cash
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAlreadyPaidMethod('upi')}
+                        className={`px-2 py-1 ${
+                          alreadyPaidMethod === 'upi'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        UPI
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Calculation Summary Bar */}
+              {effectivePadTotal > 0 && (
+                <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold flex-wrap gap-2">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    {lang === 'hi' ? 'कुल बिल:' : 'Total:'}{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      ₹{effectivePadTotal.toLocaleString('en-IN')}
+                    </strong>
+                  </span>
+                  <span className="text-emerald-600 dark:text-emerald-400">
+                    {lang === 'hi' ? 'पहले जमा:' : 'Paid:'} ₹
+                    {parsedAlreadyPaid.toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-rose-600 dark:text-rose-400 font-black">
+                    {lang === 'hi' ? 'अब बाकी उधार (Due):' : 'Net Due:'} ₹
+                    {remainingPadDue.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {errorMessage && (
+              <div className="p-2 bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-700 rounded-lg text-rose-700 dark:text-rose-200 text-[11px] font-bold flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSubmitBill}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs shadow-sm flex items-center justify-center gap-1.5 transition active:scale-98"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>
+                {lang === 'hi'
+                  ? `पैड उधार बिल सेव करें (स्टॉक नहीं कटेगा)${
+                      effectivePadTotal > 0
+                        ? ` • बाकी ₹${remainingPadDue.toLocaleString('en-IN')}`
+                        : ''
+                    }`
+                  : `Save Pad Udhar Bill (No Stock Cut)${
+                      effectivePadTotal > 0
+                        ? ` • Due ₹${remainingPadDue.toLocaleString('en-IN')}`
+                        : ''
+                    }`}
+              </span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Product Catalog / Quick Add to Cart Search */}
       <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3 shadow-2xs space-y-2.5">
+        {isOldPadBill && (
+          <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60">
+            {lang === 'hi'
+              ? '💡 अगर पैड बिल में आइटम के नाम भी जोड़ने हैं तो नीचे से चुनें (0 स्टॉक वाला सामान भी जुड़ जाएगा और स्टॉक नहीं घटेगा):'
+              : '💡 Optional: Pick products below if you want item names on the Pad Bill (0-stock items allowed, stock will not decrease):'}
+          </div>
+        )}
+
         {/* Search Input (Auto-blanks on item add!) */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -428,13 +947,17 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 product.packSize
               );
               const isOutOfStock = product.totalPieces <= 0;
+              // Allow adding out-of-stock products when in Old Pad Udhar mode!
+              const disableAddButton = isOutOfStock && !isOldPadBill;
 
               return (
                 <div
                   key={product.id}
                   className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition ${
                     isInCart
-                      ? 'bg-emerald-50/50 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-700'
+                      ? isOldPadBill
+                        ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-400 dark:border-amber-700'
+                        : 'bg-emerald-50/50 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-700'
                       : 'bg-slate-50 dark:bg-slate-900/80 hover:bg-slate-100/80 dark:hover:bg-slate-900 border-slate-200 dark:border-slate-700'
                   }`}
                 >
@@ -447,7 +970,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsCartOpen(true)}
-                          className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-600 text-white flex items-center gap-1"
+                          className={`text-[10px] font-black px-1.5 py-0.5 rounded text-white flex items-center gap-1 ${
+                            isOldPadBill ? 'bg-amber-600' : 'bg-emerald-600'
+                          }`}
                         >
                           <span>
                             {cartItem.cartonQty > 0 ? `${cartItem.cartonQty} Box ` : ''}
@@ -478,13 +1003,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
                   <button
                     type="button"
-                    disabled={isOutOfStock}
+                    disabled={disableAddButton}
                     onClick={() => handleAddToCart(product)}
                     className={`px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1 shrink-0 transition active:scale-95 ${
-                      isOutOfStock
+                      disableAddButton
                         ? 'bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed'
                         : isInCart
-                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        ? isOldPadBill
+                          ? 'bg-amber-600 text-white shadow-2xs'
+                          : 'bg-emerald-600 text-white shadow-2xs'
                         : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-white hover:border-emerald-500'
                     }`}
                   >
@@ -520,6 +1047,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                     className={`pointer-events-auto w-full max-w-sm rounded-2xl px-4 py-3 shadow-xl border flex items-center justify-between gap-3 transition active:scale-98 ${
                       !stockValidation.isValid
                         ? 'bg-rose-600 text-white border-rose-400'
+                        : isOldPadBill
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white border-amber-400/40'
                         : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/40'
                     }`}
                   >
@@ -529,7 +1058,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       </div>
                       <div className="text-left min-w-0">
                         <div className="text-xs font-black truncate">
-                          {lang === 'hi'
+                          {isOldPadBill
+                            ? lang === 'hi'
+                              ? `${cart.length} आइटम (पैड बिल • No Stock Cut)`
+                              : `${cart.length} Items (Pad Bill • No Cut)`
+                            : lang === 'hi'
                             ? `${cart.length} आइटम कार्ट में`
                             : `${cart.length} ${cart.length === 1 ? 'Item' : 'Items'} in Cart`}
                         </div>
@@ -544,7 +1077,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       <span className="text-sm font-black">
                         ₹{grandTotal.toLocaleString('en-IN')}
                       </span>
-                      <span className="bg-white text-emerald-800 px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-0.5 shadow-2xs">
+                      <span
+                        className={`bg-white px-2.5 py-1 rounded-xl text-[11px] font-black flex items-center gap-0.5 shadow-2xs ${
+                          isOldPadBill ? 'text-amber-800' : 'text-emerald-800'
+                        }`}
+                      >
                         <span>{lang === 'hi' ? 'कार्ट खोलें' : 'View Cart'}</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </span>
@@ -567,17 +1104,33 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 80 }}
                     transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                    className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[86vh]"
+                    className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[88vh]"
                   >
                     {/* Simple Clean Drawer Header */}
                     <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
                       <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                          <ShoppingCart className="w-4 h-4" />
+                        <div
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                            isOldPadBill
+                              ? 'bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400'
+                              : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {isOldPadBill ? (
+                            <BookOpen className="w-4 h-4" />
+                          ) : (
+                            <ShoppingCart className="w-4 h-4" />
+                          )}
                         </div>
                         <div>
                           <h3 className="font-black text-sm text-slate-900 dark:text-white">
-                            {lang === 'hi' ? 'बिल कार्ट (Bill Cart)' : 'Bill Cart'}
+                            {isOldPadBill
+                              ? lang === 'hi'
+                                ? 'पैड उधार बिल कार्ट (No Stock Cut)'
+                                : 'Old Pad Bill Cart (No Stock Cut)'
+                              : lang === 'hi'
+                              ? 'बिल कार्ट (Bill Cart)'
+                              : 'Bill Cart'}
                           </h3>
                           <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
                             {cart.length} {lang === 'hi' ? 'आइटम' : 'Items'} • {currentBillNumber}
@@ -630,7 +1183,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             {cart.map((item) => {
                               const product = products.find((p) => p.id === item.productId);
                               const availablePieces = product ? product.totalPieces : 0;
-                              const isExceeded = item.totalPieces > availablePieces;
+                              const isExceeded = !isOldPadBill && item.totalPieces > availablePieces;
 
                               return (
                                 <div
@@ -778,13 +1331,63 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           </div>
 
                           {/* Compact Customer & Payment Details */}
-                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2 bg-slate-50/40 dark:bg-slate-800/30">
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2.5 bg-slate-50/40 dark:bg-slate-800/30">
+                            {/* 1-Tap Old Pad Bill Toggle right inside Cart Drawer */}
+                            <button
+                              type="button"
+                              onClick={() => handleToggleOldPadMode(!isOldPadBill)}
+                              className={`w-full p-2 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
+                                isOldPadBill
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <BookOpen
+                                  className={`w-4 h-4 shrink-0 ${
+                                    isOldPadBill ? 'text-amber-600' : 'text-slate-400'
+                                  }`}
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-extrabold truncate">
+                                    {lang === 'hi'
+                                      ? 'पुराना पैड उधार बिल (स्टॉक न काटें)'
+                                      : 'Old Pad Udhar Bill (Do Not Cut Stock)'}
+                                  </div>
+                                  <div className="text-[9px] text-slate-500 dark:text-slate-400 truncate">
+                                    {lang === 'hi'
+                                      ? 'पहले बिक चुके माल का सिर्फ उधार पेमेंट ट्रैक करें'
+                                      : 'Track udhar payment for already sold pad items'}
+                                  </div>
+                                </div>
+                              </div>
+                              <div
+                                className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
+                                  isOldPadBill ? 'bg-amber-600' : 'bg-slate-300 dark:bg-slate-700'
+                                }`}
+                              >
+                                <div
+                                  className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                                    isOldPadBill ? 'translate-x-4' : 'translate-x-0'
+                                  }`}
+                                />
+                              </div>
+                            </button>
+
                             <div className="grid grid-cols-2 gap-2">
                               <div className="relative">
                                 <User className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                                 <input
                                   type="text"
-                                  placeholder={lang === 'hi' ? 'ग्राहक नाम (Optional)' : 'Customer Name'}
+                                  placeholder={
+                                    isOldPadBill
+                                      ? lang === 'hi'
+                                        ? 'ग्राहक नाम (ज़रूरी) *'
+                                        : 'Customer Name *'
+                                      : lang === 'hi'
+                                      ? 'ग्राहक नाम (Optional)'
+                                      : 'Customer Name'
+                                  }
                                   value={customerName}
                                   onChange={(e) => setCustomerName(e.target.value)}
                                   className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-2 py-1.5 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
@@ -802,44 +1405,76 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-3 gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setPaymentMethod('cash')}
-                                className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                  paymentMethod === 'cash'
-                                    ? 'bg-emerald-600 text-white'
-                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                }`}
-                              >
-                                <Banknote className="w-3.5 h-3.5" />
-                                <span>{lang === 'hi' ? 'नकद' : 'Cash'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPaymentMethod('upi')}
-                                className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                  paymentMethod === 'upi'
-                                    ? 'bg-blue-600 text-white'
-                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                }`}
-                              >
-                                <Smartphone className="w-3.5 h-3.5" />
-                                <span>UPI</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPaymentMethod('udhar')}
-                                className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                  paymentMethod === 'udhar'
-                                    ? 'bg-amber-600 text-white'
-                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                }`}
-                              >
-                                <CreditCard className="w-3.5 h-3.5" />
-                                <span>{lang === 'hi' ? 'उधार' : 'Udhar'}</span>
-                              </button>
-                            </div>
+                            {isOldPadBill ? (
+                              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                                <div>
+                                  <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-0.5">
+                                    {lang === 'hi' ? 'पैड बिल नं. (Optional)' : 'Pad Bill No.'}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="e.g. PAD-101"
+                                    value={customPadBillNo}
+                                    onChange={(e) => setCustomPadBillNo(e.target.value)}
+                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-white focus:outline-none focus:border-amber-500"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-0.5">
+                                    {lang === 'hi'
+                                      ? 'पैड में पहले से जमा ₹'
+                                      : 'Already Paid on Pad ₹'}
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="0"
+                                    value={alreadyPaidOnPad}
+                                    onChange={(e) => setAlreadyPaidOnPad(e.target.value)}
+                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-black text-emerald-700 dark:text-emerald-400 focus:outline-none focus:border-amber-500"
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-3 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentMethod('cash')}
+                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                    paymentMethod === 'cash'
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <Banknote className="w-3.5 h-3.5" />
+                                  <span>{lang === 'hi' ? 'नकद' : 'Cash'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentMethod('upi')}
+                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                    paymentMethod === 'upi'
+                                      ? 'bg-blue-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <Smartphone className="w-3.5 h-3.5" />
+                                  <span>UPI</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentMethod('udhar')}
+                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                    paymentMethod === 'udhar'
+                                      ? 'bg-amber-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <CreditCard className="w-3.5 h-3.5" />
+                                  <span>{lang === 'hi' ? 'उधार' : 'Udhar'}</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </>
                       )}
@@ -865,10 +1500,20 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
                           <div className="text-right">
                             <span className="text-[10px] text-slate-400 font-bold uppercase block">
-                              {lang === 'hi' ? 'कुल बिल' : 'Grand Total'}
+                              {isOldPadBill && parsedAlreadyPaid > 0
+                                ? lang === 'hi'
+                                  ? `कुल ₹${grandTotal} • बाकी उधार`
+                                  : `Total ₹${grandTotal} • Net Due`
+                                : lang === 'hi'
+                                ? 'कुल बिल'
+                                : 'Grand Total'}
                             </span>
                             <span className="text-lg font-black text-slate-900 dark:text-white">
-                              ₹{grandTotal.toLocaleString('en-IN')}
+                              ₹
+                              {(isOldPadBill
+                                ? Math.max(0, grandTotal - parsedAlreadyPaid)
+                                : grandTotal
+                              ).toLocaleString('en-IN')}
                             </span>
                           </div>
                         </div>
@@ -886,13 +1531,29 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           onClick={handleSubmitBill}
                           className={`w-full py-3 rounded-xl font-black text-xs shadow-md flex items-center justify-center gap-1.5 transition active:scale-98 ${
                             stockValidation.isValid && cart.length > 0
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              ? isOldPadBill
+                                ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                               : 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
                           }`}
                         >
-                          <Sparkles className="w-4 h-4" />
+                          {isOldPadBill ? (
+                            <BookOpen className="w-4 h-4" />
+                          ) : (
+                            <Sparkles className="w-4 h-4" />
+                          )}
                           <span>
-                            {lang === 'hi'
+                            {isOldPadBill
+                              ? lang === 'hi'
+                                ? `पैड उधार बिल सेव करें (No Stock Cut) • ₹${Math.max(
+                                    0,
+                                    grandTotal - parsedAlreadyPaid
+                                  ).toLocaleString('en-IN')}`
+                                : `Save Pad Udhar Bill (No Stock Cut) • ₹${Math.max(
+                                    0,
+                                    grandTotal - parsedAlreadyPaid
+                                  ).toLocaleString('en-IN')}`
+                              : lang === 'hi'
                               ? `बिल सेव करें • ₹${grandTotal.toLocaleString('en-IN')}`
                               : `Save Bill • ₹${grandTotal.toLocaleString('en-IN')}`}
                           </span>
