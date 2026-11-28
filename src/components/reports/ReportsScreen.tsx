@@ -30,6 +30,7 @@ import { EXPENSE_CATEGORIES } from '../expenses/ExpenseModal';
 import { PartPaymentModal } from './PartPaymentModal';
 import { CustomerLedgerModal } from './CustomerLedgerModal';
 import { ProfitAnalysisSection } from './ProfitAnalysisSection';
+import { PaymentModeDetailModal, BreakdownMode } from './PaymentModeDetailModal';
 import {
   Wallet,
   User,
@@ -96,6 +97,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
   // Customer Ledger Modal State
   const [selectedLedgerCustomer, setSelectedLedgerCustomer] = useState<{ name: string; phone?: string } | null>(null);
+
+  // Payment Mode Breakdown Pop-up State (Cash / UPI / Udhar / Jama)
+  const [selectedBreakdownMode, setSelectedBreakdownMode] = useState<BreakdownMode | null>(null);
 
   // Part Payment Modal State
   const [activePaymentTarget, setActivePaymentTarget] = useState<{
@@ -234,11 +238,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <div className="text-xs text-slate-300 mt-0.5 flex flex-wrap gap-1.5 items-center">
               <span>{bills.length} Bills</span>
               <span>•</span>
-              <span className="text-emerald-400">Cash: ₹{cashSales}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedBreakdownMode('cash')}
+                className="text-emerald-400 hover:underline font-semibold cursor-pointer"
+              >
+                Cash: ₹{cashSales.toLocaleString('en-IN')}
+              </button>
               <span>•</span>
-              <span className="text-blue-400">UPI: ₹{upiSales}</span>
+              <button
+                type="button"
+                onClick={() => setSelectedBreakdownMode('upi')}
+                className="text-blue-400 hover:underline font-semibold cursor-pointer"
+              >
+                UPI: ₹{upiSales.toLocaleString('en-IN')}
+              </button>
               <span>•</span>
-              <span className="text-rose-400 font-bold">Exp: ₹{totalExpenseAmount}</span>
+              <span className="text-rose-400 font-bold">Exp: ₹{totalExpenseAmount.toLocaleString('en-IN')}</span>
             </div>
           </div>
 
@@ -580,27 +596,71 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* 1. DAILY SALES REPORT */}
       {activeReportTab === 'daily' && (
         <div className="space-y-3">
-          {/* Sales Breakdown by Mode */}
+          {/* Interactive Sales Breakdown by Mode (Tap any card for detailed pop-up) */}
           <div className="grid grid-cols-4 gap-1.5">
-            <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-xl p-2.5 text-center">
-              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase block">CASH (नकद)</span>
-              <div className="text-sm font-black text-emerald-950 dark:text-white mt-0.5">₹{cashSales.toLocaleString('en-IN')}</div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedBreakdownMode('cash')}
+              className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 hover:border-emerald-500 dark:hover:border-emerald-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+            >
+              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase block">
+                CASH (नकद)
+              </span>
+              <div className="text-sm font-black text-emerald-950 dark:text-white mt-0.5">
+                ₹{cashSales.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[8px] font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5 group-hover:underline">
+                {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
+              </span>
+            </button>
 
-            <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 rounded-xl p-2.5 text-center">
-              <span className="text-[10px] font-bold text-blue-800 dark:text-blue-300 uppercase block">UPI (ऑनलाइन)</span>
-              <div className="text-sm font-black text-blue-950 dark:text-white mt-0.5">₹{upiSales.toLocaleString('en-IN')}</div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedBreakdownMode('upi')}
+              className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 hover:border-blue-500 dark:hover:border-blue-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+            >
+              <span className="text-[10px] font-bold text-blue-800 dark:text-blue-300 uppercase block">
+                UPI (ऑनलाइन)
+              </span>
+              <div className="text-sm font-black text-blue-950 dark:text-white mt-0.5">
+                ₹{upiSales.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[8px] font-bold text-blue-600 dark:text-blue-400 block mt-0.5 group-hover:underline">
+                {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
+              </span>
+            </button>
 
-            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl p-2.5 text-center">
-              <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase block">UDHAR (बाकी)</span>
-              <div className="text-sm font-black text-amber-950 dark:text-white mt-0.5">₹{udharTotal.toLocaleString('en-IN')}</div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedBreakdownMode('udhar')}
+              className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 hover:border-amber-500 dark:hover:border-amber-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+            >
+              <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase block">
+                UDHAR (बाकी)
+              </span>
+              <div className="text-sm font-black text-amber-950 dark:text-white mt-0.5">
+                ₹{udharTotal.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[8px] font-bold text-amber-700 dark:text-amber-400 block mt-0.5 group-hover:underline">
+                {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
+              </span>
+            </button>
 
-            <div className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900 rounded-xl p-2.5 text-center">
-              <span className="text-[10px] font-bold text-teal-800 dark:text-teal-300 uppercase block">JAMA (वसूली)</span>
-              <div className="text-sm font-black text-teal-950 dark:text-white mt-0.5">₹{udharRecoveredTotal.toLocaleString('en-IN')}</div>
-            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedBreakdownMode('jama')}
+              className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900 hover:border-teal-500 dark:hover:border-teal-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+            >
+              <span className="text-[10px] font-bold text-teal-800 dark:text-teal-300 uppercase block">
+                JAMA (वसूली)
+              </span>
+              <div className="text-sm font-black text-teal-950 dark:text-white mt-0.5">
+                ₹{udharRecoveredTotal.toLocaleString('en-IN')}
+              </div>
+              <span className="text-[8px] font-bold text-teal-700 dark:text-teal-400 block mt-0.5 group-hover:underline">
+                {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
+              </span>
+            </button>
           </div>
 
           {/* Bills Search Bar */}
@@ -2031,6 +2091,31 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           }}
           onSettleUdhar={onSettleUdhar}
           lang={lang}
+        />
+      )}
+
+      {/* PAYMENT MODE BREAKDOWN POP-UP MODAL (CASH / UPI / UDHAR / JAMA) */}
+      {selectedBreakdownMode && (
+        <PaymentModeDetailModal
+          isOpen={Boolean(selectedBreakdownMode)}
+          mode={selectedBreakdownMode}
+          onClose={() => setSelectedBreakdownMode(null)}
+          bills={bills}
+          lang={lang}
+          onViewBill={onViewBill}
+          onOpenCustomerLedger={(name, phone) => {
+            setSelectedLedgerCustomer({ name, phone });
+          }}
+          onOpenPartPayment={(bill, name, phone) => {
+            setActivePaymentTarget({
+              bill,
+              customerName: name,
+              customerPhone: phone,
+            });
+          }}
+          onSwitchReportTab={(tab) => {
+            setActiveReportTab(tab);
+          }}
         />
       )}
     </div>
