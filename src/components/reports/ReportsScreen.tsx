@@ -885,9 +885,25 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                 >
                                   <div>
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                                        {bill.customerName}
-                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSelectedLedgerCustomer({
+                                            name: bill.customerName,
+                                            phone: bill.customerPhone,
+                                          });
+                                        }}
+                                        title={
+                                          lang === 'hi'
+                                            ? `${bill.customerName} का खाता लेजर खोलें`
+                                            : `Open ${bill.customerName}'s Ledger`
+                                        }
+                                        className="text-xs font-extrabold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer"
+                                      >
+                                        <span>{bill.customerName}</span>
+                                        <BookOpen className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 opacity-85" />
+                                      </button>
                                       {(bill.isOldPadBill || bill.noStockDeduction) && (
                                         <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                                           {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
@@ -1180,9 +1196,24 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     <div className="flex items-start justify-between">
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <h4 className="text-xs font-black text-slate-900 dark:text-white">
-                            {bill.customerName}
-                          </h4>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedLedgerCustomer({
+                                name: bill.customerName,
+                                phone: bill.customerPhone,
+                              })
+                            }
+                            title={
+                              lang === 'hi'
+                                ? `${bill.customerName} का खाता लेजर खोलें`
+                                : `Open ${bill.customerName}'s Ledger`
+                            }
+                            className="text-xs font-black text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer"
+                          >
+                            <span>{bill.customerName}</span>
+                            <BookOpen className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 opacity-85" />
+                          </button>
                           {(bill.isOldPadBill || bill.noStockDeduction) && (
                             <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                               {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}

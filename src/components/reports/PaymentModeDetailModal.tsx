@@ -530,9 +530,19 @@ export const PaymentModeDetailModal: React.FC<PaymentModeDetailModalProps> = ({
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-black text-slate-900 dark:text-white text-xs truncate">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onOpenCustomerLedger) {
+                                onClose();
+                                onOpenCustomerLedger(bill.customerName, bill.customerPhone);
+                              }
+                            }}
+                            className="font-black text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline text-xs truncate text-left cursor-pointer"
+                          >
                             {bill.customerName}
-                          </span>
+                          </button>
                           {isPad ? (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                               {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
@@ -659,9 +669,19 @@ export const PaymentModeDetailModal: React.FC<PaymentModeDetailModalProps> = ({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-black text-slate-900 dark:text-white text-xs truncate">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onOpenCustomerLedger) {
+                            onClose();
+                            onOpenCustomerLedger(item.customerName, item.customerPhone);
+                          }
+                        }}
+                        className="font-black text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline text-xs truncate text-left cursor-pointer"
+                      >
                         {item.customerName || 'Cash Customer'}
-                      </span>
+                      </button>
 
                       <span
                         className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${
