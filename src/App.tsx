@@ -45,6 +45,10 @@ import { BillSuccessModal } from './components/billing/BillSuccessModal';
 import { PWAInstallModal } from './components/common/PWAInstallModal';
 import { SettingsModal } from './components/common/SettingsModal';
 import { ExpenseModal } from './components/expenses/ExpenseModal';
+import { MenuScreen } from './components/menu/MenuScreen';
+import { ProfileScreen } from './components/menu/ProfileScreen';
+import { LedgerScreen } from './components/menu/LedgerScreen';
+import { ApkDownloadScreen } from './components/menu/ApkDownloadScreen';
 import { ToastProvider, showToast } from './components/common/ToastProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { decomposePieces, isLowStock } from './utils/stockLogic';
@@ -62,6 +66,9 @@ export default function App() {
 
   // UI State
   const [currentTab, setCurrentTab] = useState<TabKey>('home');
+  const [activeFullPage, setActiveFullPage] = useState<
+    'menu' | 'profile' | 'ledger' | 'apk' | null
+  >(null);
   const [initialReportSubTab, setInitialReportSubTab] = useState<
     'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
   >('daily');
@@ -98,7 +105,7 @@ export default function App() {
   const lastToggleTimestampRef = useRef(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset bars visibility when switching tabs
+  // Reset bars visibility when switching tabs or full pages
   useEffect(() => {
     areBarsHiddenRef.current = false;
     setAreBarsHidden(false);
@@ -108,7 +115,7 @@ export default function App() {
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
-  }, [currentTab]);
+  }, [currentTab, activeFullPage]);
 
   useEffect(() => {
     let rafId: number | null = null;
@@ -650,6 +657,53 @@ export default function App() {
         type: 'error',
         title: lang === 'hi' ? 'प्रोडक्ट सेव नहीं हुआ' : 'Failed to Save Product',
         message: err?.message || 'Unexpected error saving product details',
+      });
+    }
+  };
+
+  // Update Product Photo directly from Inventory Card, Detail Modal, or Image Lightbox
+  const handleUpdateProductImage = (
+    targetProduct: Product,
+    newImageDataUrl: string | undefined
+  ) => {
+    try {
+      const nowIso = new Date().toISOString();
+      const updated = products.map((p) =>
+        p.id === targetProduct.id
+          ? {
+              ...p,
+              image: newImageDataUrl,
+              updatedAt: nowIso,
+            }
+          : p
+      );
+      setProducts(updated);
+      saveStoredProducts(updated);
+
+      if (selectedProductForDetail && selectedProductForDetail.id === targetProduct.id) {
+        setSelectedProductForDetail({
+          ...selectedProductForDetail,
+          image: newImageDataUrl,
+          updatedAt: nowIso,
+        });
+      }
+
+      showToast({
+        type: 'success',
+        title: newImageDataUrl
+          ? lang === 'hi'
+            ? 'प्रोडक्ट फोटो सेव हो गई!'
+            : 'Product Photo Saved!'
+          : lang === 'hi'
+          ? 'प्रोडक्ट फोटो हटा दी गई'
+          : 'Product Photo Removed',
+        message: targetProduct.name,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'फोटो सेव करने में समस्या' : 'Failed to Save Photo',
+        message: err?.message || 'Could not update product image',
       });
     }
   };
@@ -1389,123 +1443,93 @@ export default function App() {
             isOnline={isOnline}
             lang={lang}
             isHidden={areBarsHidden}
-            onToggleLang={() => {
-              const nextLang = lang === 'hi' ? 'en' : 'hi';
-              setLang(nextLang);
-              showToast({
-                type: 'info',
-                title: nextLang === 'hi' ? 'हिन्दी भाषा चुन ली गई' : 'Switched to English',
-                duration: 1800,
-              });
-            }}
             isDarkMode={isDarkMode}
             onToggleDarkMode={toggleDarkMode}
-            onOpenInstall={() => setIsInstallModalOpen(true)}
             isDesktopFrame={isDesktopFrame}
             onToggleDesktopFrame={() => setIsDesktopFrame(!isDesktopFrame)}
-            onOpenSettings={() => setIsSettingsModalOpen(true)}
+            isMenuActive={Boolean(activeFullPage)}
+            onOpenMenu={() => {
+              setActiveFullPage((prev) => (prev ? null : 'menu'));
+            }}
+            onOpenProfile={() => {
+              setActiveFullPage('profile');
+            }}
           />
 
           {/* Screen Router View with Smooth Transitions & Error Boundary */}
           <main className="flex-1 p-3 overflow-x-hidden">
             <AppErrorBoundary
-              key={currentTab}
-              sectionName={currentTab.toUpperCase()}
-              onResetToHome={() => setCurrentTab('home')}
+              key={activeFullPage || currentTab}
+              sectionName={(activeFullPage || currentTab).toUpperCase()}
+              onResetToHome={() => {
+                setActiveFullPage(null);
+                setCurrentTab('home');
+              }}
               lang={lang}
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
-                  key={currentTab}
+                  key={activeFullPage || currentTab}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  {currentTab === 'home' && (
-                    <DashboardScreen
-                      products={products}
-                      bills={bills}
+                  {activeFullPage === 'menu' ? (
+                    <MenuScreen
                       settings={settings}
-                      expenses={expenses}
-                      onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
+                      bills={bills}
                       lang={lang}
-                      onNavigate={(tab, subTab) => {
-                        if (tab === 'reports' && subTab) {
-                          setInitialReportSubTab(subTab as any);
+                      onSetLang={(nextLang) => {
+                        if (nextLang !== lang) {
+                          setLang(nextLang);
+                          showToast({
+                            type: 'info',
+                            title:
+                              nextLang === 'hi'
+                                ? 'हिन्दी भाषा चुन ली गई'
+                                : 'Switched to English',
+                            duration: 1800,
+                          });
                         }
-                        setCurrentTab(tab);
                       }}
-                      onOpenAddProduct={() => {
-                        setProductToEdit(null);
-                        setIsProductFormOpen(true);
-                      }}
-                      onViewBill={(bill) => {
-                        const fresh = bills.find((b) => b.id === bill.id) || bill;
-                        setLatestBill(fresh);
-                        setIsSuccessModalOpen(true);
-                      }}
+                      isDarkMode={isDarkMode}
+                      onToggleDarkMode={toggleDarkMode}
+                      onOpenProfile={() => setActiveFullPage('profile')}
+                      onOpenLedger={() => setActiveFullPage('ledger')}
+                      onOpenApkDownload={() => setActiveFullPage('apk')}
+                      onCloseMenu={() => setActiveFullPage(null)}
                     />
-                  )}
-
-                  {currentTab === 'billing' && (
-                    <BillingScreen
+                  ) : activeFullPage === 'profile' ? (
+                    <ProfileScreen
+                      settings={settings}
                       products={products}
                       bills={bills}
-                      settings={settings}
-                      lang={lang}
-                      isBarsHidden={areBarsHidden}
-                      onSaveBill={handleSaveBill}
-                      onOpenSuccessModal={(bill) => {
-                        setLatestBill(bill);
-                        setIsSuccessModalOpen(true);
-                      }}
-                    />
-                  )}
-
-                  {currentTab === 'inventory' && (
-                    <InventoryScreen
-                      products={products}
-                      movements={movements}
-                      lang={lang}
-                      onOpenAddProduct={() => {
-                        setProductToEdit(null);
-                        setIsProductFormOpen(true);
-                      }}
-                      onSelectProduct={(product) => {
-                        setSelectedProductForDetail(product);
-                        setOpenDetailWithAddStock(false);
-                      }}
-                      onOpenAddStock={(product) => {
-                        setSelectedProductForDetail(product);
-                        setOpenDetailWithAddStock(true);
-                      }}
-                      onDeleteProduct={handleDeleteProduct}
-                      onBulkDeleteProducts={handleBulkDeleteProducts}
-                      onBulkUpdateCategory={handleBulkUpdateCategory}
-                      onCommitStockAudit={handleCommitStockAudit}
-                    />
-                  )}
-
-                  {currentTab === 'scan' && (
-                    <ScanBillScreen
-                      products={products}
                       purchases={purchases}
-                      onConfirmPurchase={handleConfirmPurchase}
-                      onDeletePurchase={handleDeletePurchase}
+                      expenses={expenses}
+                      movements={movements}
+                      onBack={() => setActiveFullPage('menu')}
+                      onSave={(newSettings) => {
+                        setSettings(newSettings);
+                        saveStoredSettings(newSettings);
+                        showToast({
+                          type: 'success',
+                          title:
+                            lang === 'hi'
+                              ? 'दुकान प्रोफाइल सेव हो गई!'
+                              : 'Shop Profile Saved!',
+                          message: newSettings.shopName,
+                        });
+                      }}
+                      onRestoreBackup={handleRestoreBackup}
+                      onResetDemoData={handleResetDemoData}
                       lang={lang}
                     />
-                  )}
-
-                  {currentTab === 'reports' && (
-                    <ReportsScreen
+                  ) : activeFullPage === 'ledger' ? (
+                    <LedgerScreen
                       bills={bills}
-                      products={products}
                       settings={settings}
-                      expenses={expenses}
-                      initialTab={initialReportSubTab}
-                      onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
-                      onDeleteExpense={handleDeleteExpense}
+                      onBack={() => setActiveFullPage('menu')}
                       onSettleUdhar={handleSettleUdhar}
                       onRecordPartPayment={handleRecordPartPayment}
                       onViewBill={(bill) => {
@@ -1513,9 +1537,134 @@ export default function App() {
                         setLatestBill(fresh);
                         setIsSuccessModalOpen(true);
                       }}
-                      onDeleteBill={handleDeleteBill}
+                      onUpdateCustomerInBills={(oldNormKey, newName, newPhone) => {
+                        const updated = bills.map((b) => {
+                          const bNorm = (b.customerName || '')
+                            .trim()
+                            .toLowerCase()
+                            .replace(/\s+/g, '');
+                          if (bNorm === oldNormKey) {
+                            return {
+                              ...b,
+                              customerName: newName,
+                              customerPhone:
+                                newPhone !== undefined && newPhone !== ''
+                                  ? newPhone
+                                  : b.customerPhone,
+                            };
+                          }
+                          return b;
+                        });
+                        setBills(updated);
+                        saveStoredBills(updated);
+                      }}
                       lang={lang}
                     />
+                  ) : activeFullPage === 'apk' ? (
+                    <ApkDownloadScreen
+                      onBack={() => setActiveFullPage('menu')}
+                      lang={lang}
+                    />
+                  ) : (
+                    <>
+                      {currentTab === 'home' && (
+                        <DashboardScreen
+                          products={products}
+                          bills={bills}
+                          settings={settings}
+                          expenses={expenses}
+                          onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
+                          lang={lang}
+                          onNavigate={(tab, subTab) => {
+                            if (tab === 'reports' && subTab) {
+                              setInitialReportSubTab(subTab as any);
+                            }
+                            setActiveFullPage(null);
+                            setCurrentTab(tab);
+                          }}
+                          onOpenAddProduct={() => {
+                            setProductToEdit(null);
+                            setIsProductFormOpen(true);
+                          }}
+                          onViewBill={(bill) => {
+                            const fresh = bills.find((b) => b.id === bill.id) || bill;
+                            setLatestBill(fresh);
+                            setIsSuccessModalOpen(true);
+                          }}
+                        />
+                      )}
+
+                      {currentTab === 'billing' && (
+                        <BillingScreen
+                          products={products}
+                          bills={bills}
+                          settings={settings}
+                          lang={lang}
+                          isBarsHidden={areBarsHidden}
+                          onSaveBill={handleSaveBill}
+                          onOpenSuccessModal={(bill) => {
+                            setLatestBill(bill);
+                            setIsSuccessModalOpen(true);
+                          }}
+                        />
+                      )}
+
+                      {currentTab === 'inventory' && (
+                        <InventoryScreen
+                          products={products}
+                          movements={movements}
+                          lang={lang}
+                          onOpenAddProduct={() => {
+                            setProductToEdit(null);
+                            setIsProductFormOpen(true);
+                          }}
+                          onSelectProduct={(product) => {
+                            setSelectedProductForDetail(product);
+                            setOpenDetailWithAddStock(false);
+                          }}
+                          onOpenAddStock={(product) => {
+                            setSelectedProductForDetail(product);
+                            setOpenDetailWithAddStock(true);
+                          }}
+                          onDeleteProduct={handleDeleteProduct}
+                          onBulkDeleteProducts={handleBulkDeleteProducts}
+                          onBulkUpdateCategory={handleBulkUpdateCategory}
+                          onCommitStockAudit={handleCommitStockAudit}
+                          onUpdateProductImage={handleUpdateProductImage}
+                        />
+                      )}
+
+                      {currentTab === 'scan' && (
+                        <ScanBillScreen
+                          products={products}
+                          purchases={purchases}
+                          onConfirmPurchase={handleConfirmPurchase}
+                          onDeletePurchase={handleDeletePurchase}
+                          lang={lang}
+                        />
+                      )}
+
+                      {currentTab === 'reports' && (
+                        <ReportsScreen
+                          bills={bills}
+                          products={products}
+                          settings={settings}
+                          expenses={expenses}
+                          initialTab={initialReportSubTab}
+                          onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
+                          onDeleteExpense={handleDeleteExpense}
+                          onSettleUdhar={handleSettleUdhar}
+                          onRecordPartPayment={handleRecordPartPayment}
+                          onViewBill={(bill) => {
+                            const fresh = bills.find((b) => b.id === bill.id) || bill;
+                            setLatestBill(fresh);
+                            setIsSuccessModalOpen(true);
+                          }}
+                          onDeleteBill={handleDeleteBill}
+                          lang={lang}
+                        />
+                      )}
+                    </>
                   )}
                 </motion.div>
               </AnimatePresence>
@@ -1529,6 +1678,7 @@ export default function App() {
               if (tab === 'reports') {
                 setInitialReportSubTab('daily');
               }
+              setActiveFullPage(null);
               setCurrentTab(tab);
             }}
             cartCount={0}
@@ -1569,6 +1719,7 @@ export default function App() {
             setIsProductFormOpen(true);
           }}
           onQuickAddStock={handleQuickAddStock}
+          onUpdateProductImage={handleUpdateProductImage}
           onDelete={handleDeleteProduct}
           lang={lang}
         />

@@ -157,6 +157,7 @@ export interface Expense {
 
 export interface ShopSettings {
   shopName: string;
+  ownerName?: string;
   tagline: string;
   phone: string;
   address: string;
@@ -169,8 +170,11 @@ export interface CustomerRecord {
   id: string;
   name: string;
   phone?: string;
+  address?: string;
+  notes?: string;
   createdAt: string;
   updatedAt: string;
 }
+
 
 

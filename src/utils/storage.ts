@@ -827,28 +827,39 @@ export function saveStoredCustomers(customers: CustomerRecord[]): void {
 
 /**
  * Automatically saves or updates a customer in the background customer database
- * whenever a bill or payment is saved, matching space-insensitively.
+ * whenever a bill, payment, or customer profile is saved, matching space-insensitively.
  */
-export function upsertCustomerInStorage(name?: string, phone?: string): CustomerRecord[] {
+export function upsertCustomerInStorage(
+  name?: string,
+  phone?: string,
+  address?: string,
+  notes?: string,
+  originalName?: string
+): CustomerRecord[] {
   const cleanName = (name || '').trim();
   const normKey = cleanName.toLowerCase().replace(/\s+/g, '');
+  const origNormKey = (originalName || '').trim().toLowerCase().replace(/\s+/g, '');
   const current = getStoredCustomers();
   if (!normKey || normKey === 'cashcustomer' || normKey === 'cash') {
     return current;
   }
 
   const nowIso = new Date().toISOString();
-  const cleanPhone = (phone || '').trim() || undefined;
+  const cleanPhone = phone !== undefined ? phone.trim() || undefined : undefined;
+  const cleanAddress = address !== undefined ? address.trim() || undefined : undefined;
+  const cleanNotes = notes !== undefined ? notes.trim() || undefined : undefined;
   let found = false;
 
   const updated = current.map((c) => {
     const cNorm = (c.name || '').toLowerCase().replace(/\s+/g, '');
-    if (cNorm === normKey) {
+    if (cNorm === normKey || (origNormKey && cNorm === origNormKey)) {
       found = true;
       return {
         ...c,
-        name: cleanName.length >= c.name.length ? cleanName : c.name,
-        phone: cleanPhone || c.phone,
+        name: origNormKey ? cleanName : cleanName.length >= c.name.length ? cleanName : c.name,
+        phone: cleanPhone !== undefined ? cleanPhone : c.phone,
+        address: cleanAddress !== undefined ? cleanAddress : c.address,
+        notes: cleanNotes !== undefined ? cleanNotes : c.notes,
         updatedAt: nowIso,
       };
     }
@@ -860,6 +871,8 @@ export function upsertCustomerInStorage(name?: string, phone?: string): Customer
       id: `cust-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       name: cleanName,
       phone: cleanPhone,
+      address: cleanAddress,
+      notes: cleanNotes,
       createdAt: nowIso,
       updatedAt: nowIso,
     });

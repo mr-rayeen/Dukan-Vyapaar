@@ -2,6 +2,8 @@ import React, { useState, useMemo, useRef } from 'react';
 import { Product, StockMovement } from '../../types';
 import { decomposePieces, isLowStock } from '../../utils/stockLogic';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { compressProductImage } from '../../utils/imageUtils';
+import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
 import { StockAuditModal, StockAuditAdjustmentItem } from './StockAuditModal';
 import {
   Search,
@@ -19,6 +21,8 @@ import {
   ArrowUpNarrowWide,
   ArrowDownAZ,
   ClipboardCheck,
+  Camera,
+  ZoomIn,
 } from 'lucide-react';
 
 type InventorySortOption = 'default' | 'stock_asc' | 'name_asc';
@@ -33,6 +37,7 @@ interface InventoryScreenProps {
   onBulkDeleteProducts?: (productIds: string[]) => void;
   onBulkUpdateCategory?: (productIds: string[], newCategory: string) => void;
   onCommitStockAudit?: (adjustments: StockAuditAdjustmentItem[], auditNote?: string) => void;
+  onUpdateProductImage?: (product: Product, newImageDataUrl: string | undefined) => void;
   lang: 'hi' | 'en';
 }
 
@@ -57,6 +62,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   onBulkDeleteProducts,
   onBulkUpdateCategory,
   onCommitStockAudit,
+  onUpdateProductImage,
   lang,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -66,6 +72,27 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState<boolean>(false);
   const [auditScopedIds, setAuditScopedIds] = useState<string[] | undefined>(undefined);
+
+  // Product Image Showcase Viewer & Direct Upload State
+  const [viewerProduct, setViewerProduct] = useState<Product | null>(null);
+  const [photoUploadTargetProduct, setPhotoUploadTargetProduct] = useState<Product | null>(null);
+  const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleQuickPhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !photoUploadTargetProduct || !onUpdateProductImage) return;
+    try {
+      const compressed = await compressProductImage(file);
+      onUpdateProductImage(photoUploadTargetProduct, compressed);
+    } catch {
+      // ignore error
+    } finally {
+      setPhotoUploadTargetProduct(null);
+      if (quickPhotoInputRef.current) {
+        quickPhotoInputRef.current.value = '';
+      }
+    }
+  };
 
   // Multi-select state (triggered by holding/long-pressing an item or tapping Select button)
   const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
@@ -761,6 +788,60 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     </div>
                   )}
 
+                  {/* Product Image Thumbnail (Click to open full-screen for customer, or tap camera to set photo) */}
+                  {!isSelectionMode && (
+                    <div className="shrink-0">
+                      {product.image ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewerProduct(product);
+                          }}
+                          className="w-12 h-12 rounded-xl overflow-hidden border-2 border-emerald-400 dark:border-emerald-600 bg-white relative group shadow-2xs block"
+                          title={
+                            lang === 'hi'
+                              ? 'ग्राहक को फोटो दिखाने के लिए क्लिक करें'
+                              : 'Tap to show full-screen image to customer'
+                          }
+                        >
+                          <img
+                            src={product.image}
+                            alt={product.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition"
+                          />
+                          <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-md bg-black/65 text-white flex items-center justify-center">
+                            <ZoomIn className="w-2.5 h-2.5" />
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onUpdateProductImage) {
+                              setPhotoUploadTargetProduct(product);
+                              quickPhotoInputRef.current?.click();
+                            } else {
+                              onSelectProduct(product);
+                            }
+                          }}
+                          className="w-12 h-12 rounded-xl border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 hover:border-blue-500 hover:text-blue-600 text-slate-400 flex flex-col items-center justify-center transition active:scale-95"
+                          title={
+                            lang === 'hi'
+                              ? 'प्रोडक्ट की फोटो लगाएं'
+                              : 'Set Product Image'
+                          }
+                        >
+                          <Camera className="w-4 h-4" />
+                          <span className="text-[8px] font-extrabold mt-0.5">
+                            {lang === 'hi' ? '+ फोटो' : 'Photo'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <div className="min-w-0 flex-1">
                     {/* Product Name, Category Badge & Low Stock */}
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -870,6 +951,28 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
           </div>
         )}
       </div>
+
+      {/* Hidden File Input for 1-Tap Product Photo Upload from Inventory Card */}
+      <input
+        ref={quickPhotoInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleQuickPhotoSelected}
+        className="hidden"
+      />
+
+      {/* Full-Screen Customer Showcase Lightbox when clicking a Product Image */}
+      <ProductImageViewerModal
+        product={
+          viewerProduct
+            ? products.find((p) => p.id === viewerProduct.id) || viewerProduct
+            : null
+        }
+        isOpen={Boolean(viewerProduct)}
+        onClose={() => setViewerProduct(null)}
+        onUpdateImage={onUpdateProductImage}
+        lang={lang}
+      />
 
       {/* Physical Stock Audit Modal */}
       <StockAuditModal

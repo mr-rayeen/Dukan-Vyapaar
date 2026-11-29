@@ -14,6 +14,7 @@ import { calculateItemTotal, decomposePieces, formatStock } from '../../utils/st
 import { getStoredBillingPresets, saveStoredBillingPresets } from '../../utils/storage';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import { CustomerNameAutocomplete } from '../common/CustomerNameAutocomplete';
+import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
 import { generateUniqueId } from '../../utils/idGenerator';
 import { showToast } from '../common/ToastProvider';
 import confetti from 'canvas-confetti';
@@ -43,6 +44,7 @@ import {
   Clock,
   Check,
   RotateCcw,
+  ZoomIn,
 } from 'lucide-react';
 
 interface BillingScreenProps {
@@ -78,6 +80,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
   // Track which cart items have custom rate editor expanded (hidden by default!)
   const [customRateOpenMap, setCustomRateOpenMap] = useState<Record<string, boolean>>({});
+
+  // Product Image Showcase Viewer in Billing
+  const [viewerProduct, setViewerProduct] = useState<Product | null>(null);
 
   // Whole-Cart Scheme state (e.g. 20 ladi par 1 ladi free across entire cart!)
   const [isCartSchemeOpen, setIsCartSchemeOpen] = useState<boolean>(false);
@@ -1597,7 +1602,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
               return (
                 <div
                   key={product.id}
-                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition ${
+                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2.5 transition ${
                     isInCart
                       ? isOldPadBill
                         ? 'bg-amber-50/60 dark:bg-amber-950/30 border-amber-400 dark:border-amber-700'
@@ -1605,6 +1610,36 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       : 'bg-slate-50 dark:bg-slate-900/80 hover:bg-slate-100/80 dark:hover:bg-slate-900 border-slate-200 dark:border-slate-700'
                   }`}
                 >
+                  {/* Product Photo Thumbnail in Billing (Click to open full-screen for customer) */}
+                  {product.image ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewerProduct(product);
+                      }}
+                      className="w-11 h-11 rounded-xl overflow-hidden border-2 border-emerald-400 dark:border-emerald-600 bg-white shrink-0 relative group shadow-2xs"
+                      title={
+                        lang === 'hi'
+                          ? 'ग्राहक को फोटो दिखाने के लिए क्लिक करें'
+                          : 'Tap to show full-screen product photo to customer'
+                      }
+                    >
+                      <img
+                        src={product.image}
+                        alt={product.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition"
+                      />
+                      <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded bg-black/65 text-white flex items-center justify-center">
+                        <ZoomIn className="w-2.5 h-2.5" />
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="w-11 h-11 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                      <Package className="w-4 h-4" />
+                    </div>
+                  )}
+
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h5 className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
@@ -2296,28 +2331,48 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5 flex-wrap">
-                                        <h4 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
-                                          {item.productName}
-                                        </h4>
-                                        {product?.category && (
-                                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                                            {product.category}
+                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                      {product?.image && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setViewerProduct(product)}
+                                          className="w-10 h-10 rounded-lg overflow-hidden border border-emerald-400 dark:border-emerald-600 bg-white shrink-0 relative group shadow-2xs"
+                                          title={
+                                            lang === 'hi'
+                                              ? 'फोटो बड़ी करें'
+                                              : 'View Product Photo'
+                                          }
+                                        >
+                                          <img
+                                            src={product.image}
+                                            alt={item.productName}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        </button>
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <h4 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
+                                            {item.productName}
+                                          </h4>
+                                          {product?.category && (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                              {product.category}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                                            1 Box = {item.packSize} Ladi •{' '}
+                                            <strong className="text-emerald-700 dark:text-emerald-400">
+                                              {itemTotalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                            </strong>{' '}
+                                            •{' '}
+                                            <strong className="text-slate-900 dark:text-white">
+                                              ₹{item.totalAmount.toLocaleString('en-IN')}
+                                            </strong>
                                           </span>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                        <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
-                                          1 Box = {item.packSize} Ladi •{' '}
-                                          <strong className="text-emerald-700 dark:text-emerald-400">
-                                            {itemTotalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
-                                          </strong>{' '}
-                                          •{' '}
-                                          <strong className="text-slate-900 dark:text-white">
-                                            ₹{item.totalAmount.toLocaleString('en-IN')}
-                                          </strong>
-                                        </span>
+                                        </div>
                                       </div>
                                     </div>
 
@@ -2983,6 +3038,14 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
           </>,
           document.body
         )}
+
+      {/* Full-Screen Customer Showcase Lightbox when tapping a Product Photo in Billing */}
+      <ProductImageViewerModal
+        product={viewerProduct}
+        isOpen={Boolean(viewerProduct)}
+        onClose={() => setViewerProduct(null)}
+        lang={lang}
+      />
     </div>
   );
 };

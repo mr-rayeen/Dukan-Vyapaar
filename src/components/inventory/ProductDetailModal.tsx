@@ -1,6 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Product, StockMovement } from '../../types';
 import { decomposePieces, formatStock, isLowStock } from '../../utils/stockLogic';
+import { compressProductImage } from '../../utils/imageUtils';
+import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
 import {
   X,
   Package,
@@ -17,6 +19,8 @@ import {
   Search,
   Calendar,
   RotateCcw,
+  Camera,
+  ZoomIn,
 } from 'lucide-react';
 
 interface ProductDetailModalProps {
@@ -33,6 +37,7 @@ interface ProductDetailModalProps {
     newSalePricePiece?: number,
     newPurchaseRateCarton?: number
   ) => void;
+  onUpdateProductImage?: (product: Product, newImageDataUrl: string | undefined) => void;
   onDelete: (productId: string) => void;
   lang: 'hi' | 'en';
   defaultOpenAddStock?: boolean;
@@ -45,11 +50,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onClose,
   onEdit,
   onQuickAddStock,
+  onUpdateProductImage,
   onDelete,
   lang,
   defaultOpenAddStock = false,
 }) => {
   const [showAddStockForm, setShowAddStockForm] = useState(defaultOpenAddStock);
+  const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [addBoxes, setAddBoxes] = useState<number>(1);
   const [addLadi, setAddLadi] = useState<number>(0);
   const [salePriceBox, setSalePriceBox] = useState<number>(0);
@@ -146,24 +155,119 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     onClose();
   };
 
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !onUpdateProductImage) return;
+    try {
+      setIsUploadingPhoto(true);
+      const dataUrl = await compressProductImage(file);
+      onUpdateProductImage(product, dataUrl);
+    } catch {
+      // ignore error
+    } finally {
+      setIsUploadingPhoto(false);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 flex flex-col max-h-[92vh]">
-        {/* Header */}
-        <div className="bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-800 p-4 text-white flex items-start justify-between">
-          <div className="min-w-0 flex-1 pr-2">
-            <span className="text-[10px] font-bold text-blue-200 uppercase tracking-wide">
-              {product.category}
-            </span>
-            <h3 className="text-base font-extrabold truncate mt-0.5">{product.name}</h3>
-            {product.hindiName && (
-              <p className="text-xs text-blue-100 mt-0.5">{product.hindiName}</p>
+        {/* Header with Product Image Thumbnail */}
+        <div className="bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-800 p-4 text-white flex items-start justify-between gap-3">
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoFileChange}
+            className="hidden"
+          />
+
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            {product.image ? (
+              <div
+                onClick={() => setIsImageViewerOpen(true)}
+                className="w-14 h-14 rounded-xl overflow-hidden border-2 border-white/80 bg-white shrink-0 cursor-pointer relative group shadow-md"
+                title={lang === 'hi' ? 'ग्राहक को दिखाने के लिए फोटो बड़ी करें' : 'Tap to open full-screen image for customer'}
+              >
+                <img
+                  src={product.image}
+                  alt={product.name}
+                  className="w-full h-full object-cover group-hover:scale-105 transition"
+                />
+                <div className="absolute inset-0 bg-black/25 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+                  <ZoomIn className="w-4 h-4 text-white" />
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={isUploadingPhoto}
+                onClick={() => photoInputRef.current?.click()}
+                className="w-14 h-14 rounded-xl border-2 border-dashed border-blue-300/70 bg-white/10 hover:bg-white/20 flex flex-col items-center justify-center text-blue-100 shrink-0 transition active:scale-95"
+                title={lang === 'hi' ? 'प्रोडक्ट की फोटो लगाएं' : 'Add Product Photo'}
+              >
+                <Camera className="w-4 h-4" />
+                <span className="text-[9px] font-extrabold mt-0.5">
+                  {isUploadingPhoto ? '...' : lang === 'hi' ? '+ फोटो' : '+ Photo'}
+                </span>
+              </button>
             )}
+
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] font-bold text-blue-200 uppercase tracking-wide">
+                {product.category}
+              </span>
+              <h3 className="text-base font-extrabold truncate mt-0.5">{product.name}</h3>
+              {product.hindiName && (
+                <p className="text-xs text-blue-100 mt-0.5 truncate">{product.hindiName}</p>
+              )}
+              <div className="flex items-center gap-1.5 mt-1">
+                {product.image ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsImageViewerOpen(true)}
+                      className="px-2 py-0.5 rounded-md bg-white/20 hover:bg-white/30 text-[10px] font-extrabold text-white flex items-center gap-1 transition"
+                    >
+                      <ZoomIn className="w-3 h-3" />
+                      <span>{lang === 'hi' ? 'फोटो बड़ी करें' : 'View Photo'}</span>
+                    </button>
+                    {onUpdateProductImage && (
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="px-2 py-0.5 rounded-md bg-black/25 hover:bg-black/40 text-[10px] font-bold text-blue-100 flex items-center gap-1 transition"
+                      >
+                        <Camera className="w-3 h-3" />
+                        <span>{lang === 'hi' ? 'बदलें' : 'Change'}</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  onUpdateProductImage && (
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-[10px] font-bold text-blue-100 flex items-center gap-1 transition"
+                    >
+                      <Camera className="w-3 h-3" />
+                      <span>
+                        {lang === 'hi' ? 'ग्राहक के लिए फोटो लगाएं' : 'Set Product Image'}
+                      </span>
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
           </div>
+
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-full text-blue-200 hover:text-white hover:bg-blue-700/50 transition"
+            className="p-1 rounded-full text-blue-200 hover:text-white hover:bg-blue-700/50 transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -706,6 +810,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           )}
         </div>
       </div>
+
+      {/* Full-Screen Customer Showcase Lightbox */}
+      <ProductImageViewerModal
+        product={product}
+        isOpen={isImageViewerOpen}
+        onClose={() => setIsImageViewerOpen(false)}
+        onUpdateImage={onUpdateProductImage}
+        lang={lang}
+      />
     </div>
   );
 };

@@ -1,19 +1,19 @@
 import React from 'react';
 import { ShopSettings } from '../../types';
-import { Wifi, WifiOff, Download, Smartphone, Sun, Moon, Settings } from 'lucide-react';
+import { WifiOff, Smartphone, Sun, Moon, Menu, X } from 'lucide-react';
 import { AppLogo } from '../common/AppLogo';
 
 interface MobileHeaderProps {
   settings: ShopSettings;
   isOnline: boolean;
   lang: 'hi' | 'en';
-  onToggleLang: () => void;
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
-  onOpenInstall: () => void;
   isDesktopFrame: boolean;
   onToggleDesktopFrame: () => void;
-  onOpenSettings: () => void;
+  onOpenMenu: () => void;
+  onOpenProfile: () => void;
+  isMenuActive?: boolean;
   isHidden?: boolean;
 }
 
@@ -21,13 +21,13 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
   settings,
   isOnline,
   lang,
-  onToggleLang,
   isDarkMode,
   onToggleDarkMode,
-  onOpenInstall,
   isDesktopFrame,
   onToggleDesktopFrame,
-  onOpenSettings,
+  onOpenMenu,
+  onOpenProfile,
+  isMenuActive = false,
   isHidden = false,
 }) => {
   return (
@@ -39,11 +39,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        {/* Left: App Logo + Shop Branding (Tap to open shop settings) */}
+        {/* Left: App Logo + Shop Branding (Tap to open Full-Page Profile) */}
         <div
-          onClick={onOpenSettings}
+          onClick={onOpenProfile}
           className="flex items-center gap-2.5 min-w-0 cursor-pointer group select-none"
-          title="Click to view/edit Shop Profile & Settings"
+          title={lang === 'hi' ? 'दुकान प्रोफाइल खोलें' : 'Open Shop Profile'}
           role="button"
           tabIndex={0}
         >
@@ -63,15 +63,15 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
               />
             </div>
             <div className="flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-tight">
-              <span className="truncate max-w-[110px] xs:max-w-[150px]">
+              <span className="truncate max-w-[160px] xs:max-w-[210px]">
                 {settings.tagline || settings.phone || 'Box & Ladi Billing'}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Right Actions: Clean, Minimalist Icon Bar */}
-        <div className="flex items-center gap-1 shrink-0">
+        {/* Right Actions: Sleek Minimalist Bar with 3-Lines Menu Icon */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Offline badge when disconnected */}
           {!isOnline && (
             <div
@@ -87,7 +87,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           <button
             type="button"
             onClick={onToggleDarkMode}
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 active:scale-95 transition-all"
+            className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 active:scale-95 transition-all"
             title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             aria-label="Toggle Theme"
           >
@@ -98,32 +98,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             )}
           </button>
 
-          {/* Language Toggle (Subtle Minimalist Badge) */}
-          <button
-            type="button"
-            onClick={onToggleLang}
-            className="h-8 px-2 flex items-center justify-center rounded-lg text-xs font-bold text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 active:scale-95 transition-all"
-            title="Switch Language (हिन्दी / English)"
-          >
-            {lang === 'hi' ? 'EN' : 'हिन्दी'}
-          </button>
-
-          {/* Install Mobile PWA / APK App Button */}
-          <button
-            type="button"
-            onClick={onOpenInstall}
-            className="h-8 px-2.5 flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-lg shadow-xs active:scale-95 transition-all"
-            title="Download & Install Mobile APK"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span className="text-[11px]">{lang === 'hi' ? 'APK ऐप' : 'APK / App'}</span>
-          </button>
-
           {/* Desktop Simulator Toggle (Hidden on small mobile screens) */}
           <button
             type="button"
             onClick={onToggleDesktopFrame}
-            className={`w-8 h-8 rounded-lg text-xs transition-all hidden md:flex items-center justify-center ${
+            className={`w-8 h-8 rounded-xl text-xs transition-all hidden md:flex items-center justify-center ${
               isDesktopFrame
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -133,18 +112,24 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             <Smartphone className="w-4 h-4" />
           </button>
 
-          {/* Quick Settings Icon */}
+          {/* Three-Lines Menu Icon Button */}
           <button
             type="button"
-            onClick={onOpenSettings}
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
-            title="Shop Profile & Settings"
+            onClick={onOpenMenu}
+            className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all active:scale-95 ${
+              isMenuActive
+                ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/25'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700'
+            }`}
+            title={lang === 'hi' ? 'मेन्यू खोलें (Menu)' : 'Open Menu'}
+            aria-label="Toggle Menu"
           >
-            <Settings className="w-4 h-4" />
+            {isMenuActive ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
     </header>
   );
 };
+
 

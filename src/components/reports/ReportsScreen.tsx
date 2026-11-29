@@ -32,6 +32,9 @@ import { PartPaymentModal } from './PartPaymentModal';
 import { CustomerLedgerModal } from './CustomerLedgerModal';
 import { ProfitAnalysisSection } from './ProfitAnalysisSection';
 import { PaymentModeDetailModal, BreakdownMode } from './PaymentModeDetailModal';
+import { StoreReportKhataDetailModal } from './StoreReportKhataDetailModal';
+import { TotalCollectionDetailModal } from './TotalCollectionDetailModal';
+import { getLocalDateKey, formatDateGroupHeader } from '../../utils/dateUtils';
 import {
   Wallet,
   User,
@@ -41,6 +44,8 @@ import {
   FileText,
   Search,
   X,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface ReportsScreenProps {
@@ -97,11 +102,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   const [collectionViewMode, setCollectionViewMode] = useState<'datewise' | 'customers'>('datewise');
   const [collectionKindFilter, setCollectionKindFilter] = useState<'all' | 'udhar' | 'direct'>('all');
 
+  // Date group collapse/expand states across tabs
+  const [collapsedBillDates, setCollapsedBillDates] = useState<Record<string, boolean>>({});
+  const [collapsedUdharDates, setCollapsedUdharDates] = useState<Record<string, boolean>>({});
+  const [collapsedCollectionDates, setCollapsedCollectionDates] = useState<Record<string, boolean>>({});
+  const [collapsedExpenseDates, setCollapsedExpenseDates] = useState<Record<string, boolean>>({});
+
   // Customer Ledger Modal State
   const [selectedLedgerCustomer, setSelectedLedgerCustomer] = useState<{ name: string; phone?: string } | null>(null);
 
   // Payment Mode Breakdown Pop-up State (Cash / UPI / Udhar / Jama)
   const [selectedBreakdownMode, setSelectedBreakdownMode] = useState<BreakdownMode | null>(null);
+
+  // Store Reports & Khata Full Summary Pop-up State
+  const [isStoreKhataDetailOpen, setIsStoreKhataDetailOpen] = useState<boolean>(false);
+
+  // Total Received Payment & Day-wise Net After Expense Pop-up State
+  const [isTotalCollectionDetailOpen, setIsTotalCollectionDetailOpen] = useState<boolean>(false);
 
   // Part Payment Modal State
   const [activePaymentTarget, setActivePaymentTarget] = useState<{
@@ -221,12 +238,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
   return (
     <div className="space-y-3 pb-24">
-      {/* Top Banner */}
-      <div className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl p-4 text-white shadow-md">
+      {/* Top Banner (Interactive: Tap Store Reports & Khata to open full details popup) */}
+      <div
+        onClick={() => setIsStoreKhataDetailOpen(true)}
+        className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl p-4 text-white shadow-md cursor-pointer hover:ring-2 hover:ring-indigo-400/60 transition active:scale-[0.99]"
+      >
         <div className="flex items-start justify-between">
           <div>
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">
-              {lang === 'hi' ? 'दुकान हिसाब-किताब (Business Reports)' : 'Store Reports & Khata'}
+            <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
+              <span>
+                {lang === 'hi' ? 'दुकान हिसाब-किताब (Business Reports)' : 'Store Reports & Khata'}
+              </span>
+              <span className="px-1.5 py-0.2 rounded bg-white/15 text-[9px] text-indigo-200 font-extrabold">
+                {lang === 'hi' ? 'विवरण देखें ↗' : 'Tap for Details ↗'}
+              </span>
             </span>
             <h2 className="text-xl font-black mt-0.5 tracking-tight">
               ₹{totalSales.toLocaleString('en-IN')}
@@ -236,7 +261,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <span>•</span>
               <button
                 type="button"
-                onClick={() => setSelectedBreakdownMode('cash')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedBreakdownMode('cash');
+                }}
                 className="text-emerald-400 hover:underline font-semibold cursor-pointer"
               >
                 Cash: ₹{cashSales.toLocaleString('en-IN')}
@@ -244,7 +272,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <span>•</span>
               <button
                 type="button"
-                onClick={() => setSelectedBreakdownMode('upi')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedBreakdownMode('upi');
+                }}
                 className="text-blue-400 hover:underline font-semibold cursor-pointer"
               >
                 UPI: ₹{upiSales.toLocaleString('en-IN')}
@@ -254,7 +285,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="flex items-center gap-1.5 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               onClick={() => setActiveReportTab('profit')}
@@ -482,97 +516,220 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             })}
           </div>
 
-          {/* Expenses Log List */}
+          {/* Expenses Log List (Date-grouped & Collapsible) */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide">
-                {lang === 'hi' ? 'खर्च सूची (All Expenses)' : `All Expenses (${expenses.length})`}
-              </span>
-              {onOpenExpenseModal && (
-                <button
-                  type="button"
-                  onClick={onOpenExpenseModal}
-                  className="text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1 hover:underline"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{lang === 'hi' ? 'खर्च जोड़ें' : 'Add New'}</span>
-                </button>
-              )}
-            </div>
+            {(() => {
+              const sortedExpenses = [...expenses].sort(
+                (a, b) =>
+                  new Date(b.date || b.createdAt).getTime() -
+                  new Date(a.date || a.createdAt).getTime()
+              );
 
-            {expenses.length === 0 ? (
-              <div className="bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-8 text-center text-slate-400">
-                <ReceiptText className="w-8 h-8 mx-auto mb-2 opacity-40 text-rose-500" />
-                <p className="font-semibold text-xs">
-                  {lang === 'hi' ? 'कोई दुकान खर्च दर्ज नहीं है।' : 'No expenses recorded.'}
-                </p>
-                {onOpenExpenseModal && (
-                  <button
-                    type="button"
-                    onClick={onOpenExpenseModal}
-                    className="mt-3 px-3 py-1.5 bg-rose-600 text-white font-bold text-xs rounded-lg shadow-xs flex items-center justify-center gap-1 mx-auto"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{lang === 'hi' ? 'खर्च दर्ज करें' : 'Record Expense'}</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {expenses.map((exp) => {
-                  const catConfig = EXPENSE_CATEGORIES.find((c) => c.key === exp.category) || EXPENSE_CATEGORIES[6];
-                  const Icon = catConfig.icon;
-                  return (
-                    <div
-                      key={exp.id}
-                      className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl p-3 shadow-2xs flex items-center justify-between gap-2"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${catConfig.color}`}>
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <h4 className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                            {exp.title}
-                          </h4>
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                            <span>{new Date(exp.date || exp.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span>
-                            <span>•</span>
-                            <span className="uppercase text-[9px] font-bold px-1 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
-                              {exp.paymentMethod}
-                            </span>
-                            {exp.notes && (
-                              <>
-                                <span>•</span>
-                                <span className="truncate max-w-[120px]">{exp.notes}</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+              const expenseDateGroups: {
+                dateKey: string;
+                totalAmount: number;
+                items: Expense[];
+              }[] = [];
+              const expGroupMap = new Map<
+                string,
+                { dateKey: string; totalAmount: number; items: Expense[] }
+              >();
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right">
-                          <span className="font-black text-rose-600 dark:text-rose-400 text-sm">
-                            -₹{exp.amount.toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                        {onDeleteExpense && (
+              sortedExpenses.forEach((exp) => {
+                const dKey = getLocalDateKey(exp.date || exp.createdAt);
+                let grp = expGroupMap.get(dKey);
+                if (!grp) {
+                  grp = { dateKey: dKey, totalAmount: 0, items: [] };
+                  expGroupMap.set(dKey, grp);
+                  expenseDateGroups.push(grp);
+                }
+                grp.items.push(exp);
+                grp.totalAmount += exp.amount;
+              });
+
+              const expandAllExpenses = () => setCollapsedExpenseDates({});
+              const collapseAllExpenses = () => {
+                const next: Record<string, boolean> = {};
+                expenseDateGroups.forEach((g) => {
+                  next[g.dateKey] = true;
+                });
+                setCollapsedExpenseDates(next);
+              };
+
+              return (
+                <>
+                  <div className="flex items-center justify-between px-1 gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide">
+                      {lang === 'hi'
+                        ? 'तारीख अनुसार खर्च सूची (All Expenses)'
+                        : `All Expenses (${expenses.length})`}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {expenseDateGroups.length > 0 && (
+                        <>
                           <button
                             type="button"
-                            onClick={() => onDeleteExpense(exp.id)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                            title="Delete"
+                            onClick={expandAllExpenses}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-rose-400 transition"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {lang === 'hi' ? 'सब खोलें' : 'Expand All'}
                           </button>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            onClick={collapseAllExpenses}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-slate-400 transition"
+                          >
+                            {lang === 'hi' ? 'सब बंद' : 'Collapse All'}
+                          </button>
+                        </>
+                      )}
+                      {onOpenExpenseModal && (
+                        <button
+                          type="button"
+                          onClick={onOpenExpenseModal}
+                          className="text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1 hover:underline ml-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'खर्च जोड़ें' : 'Add New'}</span>
+                        </button>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  </div>
+
+                  {expenses.length === 0 ? (
+                    <div className="bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-8 text-center text-slate-400">
+                      <ReceiptText className="w-8 h-8 mx-auto mb-2 opacity-40 text-rose-500" />
+                      <p className="font-semibold text-xs">
+                        {lang === 'hi' ? 'कोई दुकान खर्च दर्ज नहीं है।' : 'No expenses recorded.'}
+                      </p>
+                      {onOpenExpenseModal && (
+                        <button
+                          type="button"
+                          onClick={onOpenExpenseModal}
+                          className="mt-3 px-3 py-1.5 bg-rose-600 text-white font-bold text-xs rounded-lg shadow-xs flex items-center justify-center gap-1 mx-auto"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'खर्च दर्ज करें' : 'Record Expense'}</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {expenseDateGroups.map((group) => {
+                        const isCollapsed = Boolean(collapsedExpenseDates[group.dateKey]);
+                        return (
+                          <div
+                            key={group.dateKey}
+                            className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/70 dark:bg-slate-900/50 shadow-2xs"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedExpenseDates((prev) => ({
+                                  ...prev,
+                                  [group.dateKey]: !prev[group.dateKey],
+                                }))
+                              }
+                              className="w-full bg-gradient-to-r from-rose-900 via-rose-800 to-slate-900 text-white px-3.5 py-2 flex items-center justify-between text-left cursor-pointer hover:opacity-95 transition"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Calendar className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                                <span className="text-xs font-black tracking-wide truncate">
+                                  {formatDateGroupHeader(group.dateKey, lang)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-rose-100">
+                                  {group.items.length} {lang === 'hi' ? 'खर्च' : 'Entries'}
+                                </span>
+                                <span className="text-xs font-black text-rose-200">
+                                  -₹{group.totalAmount.toLocaleString('en-IN')}
+                                </span>
+                                {isCollapsed ? (
+                                  <ChevronDown className="w-4 h-4 text-rose-200" />
+                                ) : (
+                                  <ChevronUp className="w-4 h-4 text-rose-200" />
+                                )}
+                              </div>
+                            </button>
+
+                            {!isCollapsed && (
+                              <div className="p-2 space-y-2">
+                                {group.items.map((exp) => {
+                                  const catConfig =
+                                    EXPENSE_CATEGORIES.find((c) => c.key === exp.category) ||
+                                    EXPENSE_CATEGORIES[6];
+                                  const Icon = catConfig.icon;
+                                  return (
+                                    <div
+                                      key={exp.id}
+                                      className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 rounded-xl p-3 shadow-2xs flex items-center justify-between gap-2"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div
+                                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${catConfig.color}`}
+                                        >
+                                          <Icon className="w-4 h-4" />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <h4 className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                            {exp.title}
+                                          </h4>
+                                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                                            <span>
+                                              {new Date(
+                                                exp.date || exp.createdAt
+                                              ).toLocaleTimeString('en-IN', {
+                                                hour: '2-digit',
+                                                minute: '2-digit',
+                                              })}
+                                            </span>
+                                            <span>•</span>
+                                            <span className="uppercase text-[9px] font-bold px-1 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                                              {exp.paymentMethod}
+                                            </span>
+                                            {exp.notes && (
+                                              <>
+                                                <span>•</span>
+                                                <span className="truncate max-w-[120px]">
+                                                  {exp.notes}
+                                                </span>
+                                              </>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <div className="text-right">
+                                          <span className="font-black text-rose-600 dark:text-rose-400 text-sm">
+                                            -₹{exp.amount.toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                        {onDeleteExpense && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onDeleteExpense(exp.id)}
+                                            className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                                            title="Delete"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -836,34 +993,84 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   grp.totalAmount += bill.totalAmount;
                 });
 
-                return (
-                  <div className="space-y-3.5">
-                    {billDateGroups.map((group) => (
-                      <div
-                        key={group.dateKey}
-                        className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/70 dark:bg-slate-900/50 shadow-2xs"
-                      >
-                        {/* Distinct Date Header Bar */}
-                        <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white px-3.5 py-2 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <span className="text-xs font-black tracking-wide">
-                              {formatBillDateHeader(group.dateKey)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-slate-200">
-                              {group.items.length} {lang === 'hi' ? 'बिल' : 'Bills'}
-                            </span>
-                            <span className="text-xs font-black text-emerald-300">
-                              ₹{group.totalAmount.toLocaleString('en-IN')}
-                            </span>
-                          </div>
-                        </div>
+                const expandAllBillDates = () => setCollapsedBillDates({});
+                const collapseAllBillDates = () => {
+                  const next: Record<string, boolean> = {};
+                  billDateGroups.forEach((g) => {
+                    next[g.dateKey] = true;
+                  });
+                  setCollapsedBillDates(next);
+                };
 
-                        {/* All Bills of this Date (Latest Time First) */}
-                        <div className="p-2 space-y-2">
-                          {group.items.map((bill) => {
+                return (
+                  <div className="space-y-3">
+                    {billDateGroups.length > 0 && (
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          {billDateGroups.length} {lang === 'hi' ? 'तारीख समूह (टैप करके खोलें/बंद करें)' : 'Date Groups (Tap date to expand/collapse)'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={expandAllBillDates}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-emerald-400 transition"
+                          >
+                            {lang === 'hi' ? 'सब खोलें' : 'Expand All'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={collapseAllBillDates}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-slate-400 transition"
+                          >
+                            {lang === 'hi' ? 'सब बंद' : 'Collapse All'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {billDateGroups.map((group) => {
+                      const isCollapsed = Boolean(collapsedBillDates[group.dateKey]);
+                      return (
+                        <div
+                          key={group.dateKey}
+                          className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/70 dark:bg-slate-900/50 shadow-2xs"
+                        >
+                          {/* Distinct Collapsible Date Header Bar */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedBillDates((prev) => ({
+                                ...prev,
+                                [group.dateKey]: !prev[group.dateKey],
+                              }))
+                            }
+                            className="w-full bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer hover:opacity-95 transition"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              <span className="text-xs font-black tracking-wide truncate">
+                                {formatBillDateHeader(group.dateKey)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-slate-200">
+                                {group.items.length} {lang === 'hi' ? 'बिल' : 'Bills'}
+                              </span>
+                              <span className="text-xs font-black text-emerald-300">
+                                ₹{group.totalAmount.toLocaleString('en-IN')}
+                              </span>
+                              {isCollapsed ? (
+                                <ChevronDown className="w-4 h-4 text-emerald-200" />
+                              ) : (
+                                <ChevronUp className="w-4 h-4 text-emerald-200" />
+                              )}
+                            </div>
+                          </button>
+
+                          {/* All Bills of this Date (Latest Time First) */}
+                          {!isCollapsed && (
+                            <div className="p-2 space-y-2">
+                              {group.items.map((bill) => {
                             const isUdhar = bill.paymentMethod === 'udhar';
                             const paid = bill.paidAmount || (bill.isUdharPaid ? bill.totalAmount : 0);
                             const remaining = Math.max(0, bill.totalAmount - paid);
@@ -1133,9 +1340,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                               </div>
                             );
                           })}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 );
               })()
@@ -1144,7 +1353,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         </div>
       )}
 
-      {/* 2. UDHAR KHATA REPORT */}
+      {/* 2. UDHAR KHATA REPORT (Date-grouped & Collapsible) */}
       {activeReportTab === 'udhar' && (
         <div className="space-y-3">
           {/* Outstanding Banner */}
@@ -1158,206 +1367,382 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               </div>
             </div>
             <div className="text-right text-xs font-bold text-amber-950">
-              {outstandingBills.length} Customers Unpaid
+              {outstandingBills.length} {lang === 'hi' ? 'बिल बकाया' : 'Bills Unpaid'}
             </div>
           </div>
 
           {/* Search Khata */}
-          <input
-            type="text"
-            placeholder="Search customer name or phone..."
-            value={udharFilterQuery}
-            onChange={(e) => setUdharFilterQuery(e.target.value)}
-            className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500"
-          />
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder={
+                lang === 'hi'
+                  ? 'ग्राहक नाम, मोबाइल या बिल नं से खोजें...'
+                  : 'Search customer name, phone or bill #...'
+              }
+              value={udharFilterQuery}
+              onChange={(e) => setUdharFilterQuery(e.target.value)}
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl pl-9 pr-8 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-amber-500 shadow-2xs"
+            />
+            {udharFilterQuery && (
+              <button
+                type="button"
+                onClick={() => setUdharFilterQuery('')}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
 
-          {/* Udhar List */}
+          {/* Udhar List (Date-grouped & Collapsible) */}
           <div className="space-y-2">
             {outstandingBills.length === 0 ? (
               <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-6 text-center text-slate-500 dark:text-slate-400 space-y-1">
                 <CheckCircle className="w-8 h-8 text-emerald-500 mx-auto" />
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-200">No Pending Udhar!</p>
-                <p className="text-[11px] text-slate-400 dark:text-slate-500">All customers have settled their credit balance.</p>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                  All customers have settled their credit balance.
+                </p>
               </div>
             ) : (
-              outstandingBills.map((bill) => {
-                const paid = bill.paidAmount || 0;
-                const remaining = Math.max(0, bill.totalAmount - paid);
+              (() => {
+                const sortedUdhar = [...outstandingBills].sort(
+                  (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+                );
+
+                const udharDateGroups: {
+                  dateKey: string;
+                  totalDue: number;
+                  items: Bill[];
+                }[] = [];
+                const udharGroupMap = new Map<
+                  string,
+                  { dateKey: string; totalDue: number; items: Bill[] }
+                >();
+
+                sortedUdhar.forEach((bill) => {
+                  const dKey = getLocalDateKey(bill.createdAt);
+                  let grp = udharGroupMap.get(dKey);
+                  if (!grp) {
+                    grp = { dateKey: dKey, totalDue: 0, items: [] };
+                    udharGroupMap.set(dKey, grp);
+                    udharDateGroups.push(grp);
+                  }
+                  grp.items.push(bill);
+                  const paid = bill.paidAmount || 0;
+                  grp.totalDue += Math.max(0, bill.totalAmount - paid);
+                });
+
+                const expandAllUdharDates = () => setCollapsedUdharDates({});
+                const collapseAllUdharDates = () => {
+                  const next: Record<string, boolean> = {};
+                  udharDateGroups.forEach((g) => {
+                    next[g.dateKey] = true;
+                  });
+                  setCollapsedUdharDates(next);
+                };
 
                 return (
-                  <div
-                    key={bill.id}
-                    className="bg-white dark:bg-slate-900 border-2 border-amber-200 dark:border-amber-800 rounded-xl p-3.5 shadow-2xs space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="space-y-3">
+                    {udharDateGroups.length > 0 && (
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          {udharDateGroups.length}{' '}
+                          {lang === 'hi'
+                            ? 'तारीख अनुसार उधार बिल (टैप करके खोलें/बंद करें)'
+                            : 'Date-wise Udhar Bills (Tap date to expand/collapse)'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() =>
-                              setSelectedLedgerCustomer({
-                                name: bill.customerName,
-                                phone: bill.customerPhone,
-                              })
-                            }
-                            title={
-                              lang === 'hi'
-                                ? `${bill.customerName} का खाता लेजर खोलें`
-                                : `Open ${bill.customerName}'s Ledger`
-                            }
-                            className="text-xs font-black text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer"
+                            onClick={expandAllUdharDates}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-amber-400 transition"
                           >
-                            <span>{bill.customerName}</span>
-                            <BookOpen className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 opacity-85" />
+                            {lang === 'hi' ? 'सब खोलें' : 'Expand All'}
                           </button>
-                          {(bill.isOldPadBill || bill.noStockDeduction) && (
-                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                              {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
-                            </span>
-                          )}
-                        </div>
-                        {bill.customerPhone && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                            <Phone className="w-3 h-3 text-slate-400" />
-                            <span>{bill.customerPhone}</span>
-                          </div>
-                        )}
-                        <span className="text-[10px] text-slate-400 block mt-0.5">
-                          {bill.billNumber} • {new Date(bill.createdAt).toLocaleDateString()}
-                        </span>
-                      </div>
-
-                      <div className="text-right">
-                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 block uppercase">
-                          {paid > 0 ? (lang === 'hi' ? 'बाकी बकाया' : 'Remaining Due') : (lang === 'hi' ? 'कुल बकाया' : 'Pending')}
-                        </span>
-                        <div className="text-base font-black text-rose-600 dark:text-rose-400">
-                          ₹{remaining.toLocaleString('en-IN')}
-                        </div>
-                        {paid > 0 && (
-                          <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold block">
-                            ₹{paid} {lang === 'hi' ? 'जमा' : 'paid'} (कुल ₹{bill.totalAmount})
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Part payment history logs if any */}
-                    {bill.payments && bill.payments.length > 0 && (
-                      <div className="bg-amber-50/70 dark:bg-amber-950/30 p-2 rounded-lg border border-amber-200/60 dark:border-amber-900/40 text-[10px] space-y-1">
-                        <div className="flex justify-between font-bold text-amber-900 dark:text-amber-300">
-                          <span>{bill.payments.length} {lang === 'hi' ? 'किश्त जमा प्राप्त हुई' : 'Part Payments Received'}</span>
-                          <span className="text-teal-600 dark:text-teal-400">+₹{(bill.paidAmount || 0).toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="text-slate-500 dark:text-slate-400 truncate">
-                          {bill.payments.map((p) => `+₹${p.amount} (${p.paymentMethod})`).join(' • ')}
+                          <button
+                            type="button"
+                            onClick={collapseAllUdharDates}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-slate-400 transition"
+                          >
+                            {lang === 'hi' ? 'सब बंद' : 'Collapse All'}
+                          </button>
                         </div>
                       </div>
                     )}
 
-                  {/* Settle Udhar Action Button */}
-                  {deletingBillId === bill.id ? (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <div className="p-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 rounded-lg flex items-center justify-between text-xs animate-in fade-in">
-                        <span className="text-[11px] font-bold text-rose-800 dark:text-rose-300">
-                          {bill.isOldPadBill || bill.noStockDeduction
-                            ? lang === 'hi'
-                              ? 'पुराना पैड उधार बिल हटाएं?'
-                              : 'Delete Old Pad udhar bill?'
-                            : lang === 'hi'
-                            ? 'उधार बिल हटाएं और माल वापस लें?'
-                            : 'Delete udhar bill & restore stock?'}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (onDeleteBill) onDeleteBill(bill.id);
-                              setDeletingBillId(null);
-                            }}
-                            className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-black text-xs rounded shadow-xs active:scale-95 transition"
-                          >
-                            {lang === 'hi' ? 'हटाएं' : 'Delete'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingBillId(null)}
-                            className="px-2 py-1 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded active:scale-95 transition"
-                          >
-                            {lang === 'hi' ? 'रद्द' : 'Cancel'}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1.5 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedLedgerCustomer({ name: bill.customerName, phone: bill.customerPhone })}
-                        className="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-bold flex items-center gap-1 transition active:scale-95"
-                      >
-                        <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                        <span>{lang === 'hi' ? 'खाता लेजर' : 'Ledger'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setActivePaymentTarget({ bill, customerName: bill.customerName, customerPhone: bill.customerPhone })}
-                        className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-lg text-xs font-black shadow-xs flex items-center gap-1 transition"
-                      >
-                        <Wallet className="w-3.5 h-3.5" />
-                        <span>{lang === 'hi' ? 'पार्ट पेमेंट' : 'Part Pay'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onSettleUdhar(bill.id)}
-                        className="flex-1 min-w-[100px] py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-xs font-black shadow-xs flex items-center justify-center gap-1 transition"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        <span>{lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => shareViaWhatsApp(bill, settings)}
-                        className="p-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 transition active:scale-95"
-                        title="WhatsApp"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                      </button>
-
-                      {onDeleteBill && (
-                        <button
-                          type="button"
-                          onClick={() => setDeletingBillId(bill.id)}
-                          className="p-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 dark:border-rose-900 rounded-lg transition active:scale-95"
-                          title={lang === 'hi' ? 'उधार बिल हटाएं' : 'Delete Udhar Bill'}
+                    {udharDateGroups.map((group) => {
+                      const isCollapsed = Boolean(collapsedUdharDates[group.dateKey]);
+                      return (
+                        <div
+                          key={group.dateKey}
+                          className="rounded-2xl border border-amber-200 dark:border-amber-900/60 overflow-hidden bg-amber-50/30 dark:bg-slate-900/50 shadow-2xs"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
+                          {/* Collapsible Date Header Bar */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedUdharDates((prev) => ({
+                                ...prev,
+                                [group.dateKey]: !prev[group.dateKey],
+                              }))
+                            }
+                            className="w-full bg-gradient-to-r from-amber-800 via-orange-900 to-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer hover:opacity-95 transition"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Calendar className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                              <span className="text-xs font-black tracking-wide truncate">
+                                {formatDateGroupHeader(group.dateKey, lang)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-amber-100">
+                                {group.items.length} {lang === 'hi' ? 'उधार बिल' : 'Bills'}
+                              </span>
+                              <span className="text-xs font-black text-amber-300">
+                                ₹{group.totalDue.toLocaleString('en-IN')}
+                              </span>
+                              {isCollapsed ? (
+                                <ChevronDown className="w-4 h-4 text-amber-200" />
+                              ) : (
+                                <ChevronUp className="w-4 h-4 text-amber-200" />
+                              )}
+                            </div>
+                          </button>
+
+                          {!isCollapsed && (
+                            <div className="p-2 space-y-2">
+                              {group.items.map((bill) => {
+                                const paid = bill.paidAmount || 0;
+                                const remaining = Math.max(0, bill.totalAmount - paid);
+
+                                return (
+                                  <div
+                                    key={bill.id}
+                                    className="bg-white dark:bg-slate-900 border-2 border-amber-200 dark:border-amber-800 rounded-xl p-3.5 shadow-2xs space-y-2.5"
+                                  >
+                                    <div className="flex items-start justify-between">
+                                      <div>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setSelectedLedgerCustomer({
+                                                name: bill.customerName,
+                                                phone: bill.customerPhone,
+                                              })
+                                            }
+                                            title={
+                                              lang === 'hi'
+                                                ? `${bill.customerName} का खाता लेजर खोलें`
+                                                : `Open ${bill.customerName}'s Ledger`
+                                            }
+                                            className="text-xs font-black text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer"
+                                          >
+                                            <span>{bill.customerName}</span>
+                                            <BookOpen className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 opacity-85" />
+                                          </button>
+                                          {(bill.isOldPadBill || bill.noStockDeduction) && (
+                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                                              {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {bill.customerPhone && (
+                                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                                            <Phone className="w-3 h-3 text-slate-400" />
+                                            <span>{bill.customerPhone}</span>
+                                          </div>
+                                        )}
+                                        <span className="text-[10px] text-slate-400 block mt-0.5 font-medium">
+                                          <strong className="text-slate-600 dark:text-slate-300">
+                                            {new Date(bill.createdAt).toLocaleTimeString('en-IN', {
+                                              hour: '2-digit',
+                                              minute: '2-digit',
+                                            })}
+                                          </strong>{' '}
+                                          • {bill.billNumber}
+                                        </span>
+                                      </div>
+
+                                      <div className="text-right">
+                                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 block uppercase">
+                                          {paid > 0
+                                            ? lang === 'hi'
+                                              ? 'बाकी बकाया'
+                                              : 'Remaining Due'
+                                            : lang === 'hi'
+                                            ? 'कुल बकाया'
+                                            : 'Pending'}
+                                        </span>
+                                        <div className="text-base font-black text-rose-600 dark:text-rose-400">
+                                          ₹{remaining.toLocaleString('en-IN')}
+                                        </div>
+                                        {paid > 0 && (
+                                          <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold block">
+                                            ₹{paid} {lang === 'hi' ? 'जमा' : 'paid'} (कुल ₹
+                                            {bill.totalAmount})
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Part payment history logs if any */}
+                                    {bill.payments && bill.payments.length > 0 && (
+                                      <div className="bg-amber-50/70 dark:bg-amber-950/30 p-2 rounded-lg border border-amber-200/60 dark:border-amber-900/40 text-[10px] space-y-1">
+                                        <div className="flex justify-between font-bold text-amber-900 dark:text-amber-300">
+                                          <span>
+                                            {bill.payments.length}{' '}
+                                            {lang === 'hi'
+                                              ? 'किश्त जमा प्राप्त हुई'
+                                              : 'Part Payments Received'}
+                                          </span>
+                                          <span className="text-teal-600 dark:text-teal-400">
+                                            +₹{(bill.paidAmount || 0).toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                        <div className="text-slate-500 dark:text-slate-400 truncate">
+                                          {bill.payments
+                                            .map((p) => `+₹${p.amount} (${p.paymentMethod})`)
+                                            .join(' • ')}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {/* Settle Udhar Action Button */}
+                                    {deletingBillId === bill.id ? (
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                                        <div className="p-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 rounded-lg flex items-center justify-between text-xs animate-in fade-in">
+                                          <span className="text-[11px] font-bold text-rose-800 dark:text-rose-300">
+                                            {bill.isOldPadBill || bill.noStockDeduction
+                                              ? lang === 'hi'
+                                                ? 'पुराना पैड उधार बिल हटाएं?'
+                                                : 'Delete Old Pad udhar bill?'
+                                              : lang === 'hi'
+                                              ? 'उधार बिल हटाएं और माल वापस लें?'
+                                              : 'Delete udhar bill & restore stock?'}
+                                          </span>
+                                          <div className="flex items-center gap-1.5 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                if (onDeleteBill) onDeleteBill(bill.id);
+                                                setDeletingBillId(null);
+                                              }}
+                                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-black text-xs rounded shadow-xs active:scale-95 transition"
+                                            >
+                                              {lang === 'hi' ? 'हटाएं' : 'Delete'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setDeletingBillId(null)}
+                                              className="px-2 py-1 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded active:scale-95 transition"
+                                            >
+                                              {lang === 'hi' ? 'रद्द' : 'Cancel'}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1.5 flex-wrap">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setSelectedLedgerCustomer({
+                                              name: bill.customerName,
+                                              phone: bill.customerPhone,
+                                            })
+                                          }
+                                          className="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-bold flex items-center gap-1 transition active:scale-95"
+                                        >
+                                          <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                                          <span>{lang === 'hi' ? 'खाता लेजर' : 'Ledger'}</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setActivePaymentTarget({
+                                              bill,
+                                              customerName: bill.customerName,
+                                              customerPhone: bill.customerPhone,
+                                            })
+                                          }
+                                          className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-lg text-xs font-black shadow-xs flex items-center gap-1 transition"
+                                        >
+                                          <Wallet className="w-3.5 h-3.5" />
+                                          <span>{lang === 'hi' ? 'पार्ट पेमेंट' : 'Part Pay'}</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => onSettleUdhar(bill.id)}
+                                          className="flex-1 min-w-[100px] py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-xs font-black shadow-xs flex items-center justify-center gap-1 transition"
+                                        >
+                                          <CheckCircle className="w-3.5 h-3.5" />
+                                          <span>{lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'}</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => shareViaWhatsApp(bill, settings)}
+                                          className="p-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 transition active:scale-95"
+                                          title="WhatsApp"
+                                        >
+                                          <Share2 className="w-3.5 h-3.5" />
+                                        </button>
+
+                                        {onDeleteBill && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setDeletingBillId(bill.id)}
+                                            className="p-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 dark:border-rose-900 rounded-lg transition active:scale-95"
+                                            title={
+                                              lang === 'hi' ? 'उधार बिल हटाएं' : 'Delete Udhar Bill'
+                                            }
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()
+            )}
+          </div>
         </div>
       )}
 
       {/* 2.5 COLLECTIONS & CUSTOMER KHATA SECTION */}
       {activeReportTab === 'collections' && (
         <div className="space-y-3">
-          {/* Collection Banner & KPI Summary */}
-          <div className="bg-gradient-to-r from-teal-700 via-emerald-800 to-slate-900 text-white rounded-2xl p-4 shadow-sm space-y-3">
+          {/* Collection Banner & KPI Summary (Tap Total Received Payment to view full details & Day-wise Net after Expense) */}
+          <div
+            onClick={() => setIsTotalCollectionDetailOpen(true)}
+            className="bg-gradient-to-r from-teal-700 via-emerald-800 to-slate-900 text-white rounded-2xl p-4 shadow-sm space-y-3 cursor-pointer hover:ring-2 hover:ring-teal-300/70 transition active:scale-[0.99]"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="text-[10px] font-bold text-teal-200 uppercase tracking-wide">
-                  {lang === 'hi'
-                    ? 'कुल प्राप्त पेमेंट (नकद/UPI बिल + उधार वसूली)'
-                    : 'Total Received Payments (Cash/UPI Bills + Udhar)'}
+                <span className="text-[10px] font-bold text-teal-200 uppercase tracking-wide flex items-center gap-1.5 flex-wrap">
+                  <span>
+                    {lang === 'hi'
+                      ? 'कुल प्राप्त पेमेंट (नकद/UPI बिल + उधार वसूली)'
+                      : 'Total Received Payments (Cash/UPI Bills + Udhar)'}
+                  </span>
+                  <span className="px-1.5 py-0.2 rounded bg-white/15 text-[9px] text-amber-200 font-extrabold">
+                    {lang === 'hi' ? 'दिन-वार खर्च काटकर देखें ↗' : 'Day-wise Net Details ↗'}
+                  </span>
                 </span>
                 <div className="text-2xl font-black mt-0.5 tracking-tight text-white">
                   ₹{totalAllCollections.toLocaleString('en-IN')}
@@ -1372,12 +1757,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                     {lang === 'hi' ? 'उधार वसूली:' : 'Udhar Jama:'} ₹
                     {udharRecoveredTotal.toLocaleString('en-IN')}
                   </span>
+                  <span>•</span>
+                  <span className="text-emerald-300">
+                    {lang === 'hi' ? 'खर्च काटकर शुद्ध:' : 'Net After Exp:'} ₹
+                    {(totalAllCollections - totalExpenseAmount).toLocaleString('en-IN')}
+                  </span>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={() => setActivePaymentTarget({ bill: null, customerName: '', customerPhone: '' })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActivePaymentTarget({ bill: null, customerName: '', customerPhone: '' });
+                }}
                 className="px-3 py-2 bg-white text-teal-900 hover:bg-teal-50 text-xs font-black rounded-xl shadow-xs active:scale-95 transition flex items-center gap-1.5 shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 text-teal-600" />
@@ -1813,9 +2206,18 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                 return `${formatted} (${weekday})`;
               };
 
+              const expandAllCollectionDates = () => setCollapsedCollectionDates({});
+              const collapseAllCollectionDates = () => {
+                const next: Record<string, boolean> = {};
+                dateGroups.forEach((g) => {
+                  next[g.dateKey] = true;
+                });
+                setCollapsedCollectionDates(next);
+              };
+
               return (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between px-1">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between px-1 gap-2 flex-wrap">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
                       <History className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       <span>
@@ -1824,10 +2226,30 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                           : 'Received Payments by Date (Latest First)'}
                       </span>
                     </span>
-                    <span className="text-[10px] text-orange-600 dark:text-orange-400 font-extrabold flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" />
-                      <span>{lang === 'hi' ? 'नारंगी बॉर्डर = उधार वसूली' : 'Orange = Udhar Collection'}</span>
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] text-orange-600 dark:text-orange-400 font-extrabold flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" />
+                        <span>{lang === 'hi' ? 'नारंगी = उधार वसूली' : 'Orange = Udhar'}</span>
+                      </span>
+                      {dateGroups.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={expandAllCollectionDates}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-teal-400 transition"
+                          >
+                            {lang === 'hi' ? 'सब खोलें' : 'Expand All'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={collapseAllCollectionDates}
+                            className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-slate-400 transition"
+                          >
+                            {lang === 'hi' ? 'सब बंद' : 'Collapse All'}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   {dateGroups.length === 0 ? (
@@ -1840,155 +2262,178 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                       </p>
                     </div>
                   ) : (
-                    dateGroups.map((group) => (
-                      <div
-                        key={group.dateKey}
-                        className="bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-2xs"
-                      >
-                        {/* Distinct Date Header Bar */}
-                        <div className="bg-gradient-to-r from-teal-800 to-slate-800 text-white px-3.5 py-2.5 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-4 h-4 text-teal-300 shrink-0" />
-                            <span className="text-xs font-black tracking-wide">
-                              {formatGroupDateHeader(group.dateKey, group.dateObj)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-teal-100">
-                              {group.payments.length}{' '}
-                              {lang === 'hi' ? 'पेमेंट' : group.payments.length === 1 ? 'Payment' : 'Payments'}
-                            </span>
-                            <span className="text-xs font-black text-emerald-300 bg-black/25 px-2.5 py-0.5 rounded-lg">
-                              +₹{group.totalAmount.toLocaleString('en-IN')}
-                            </span>
-                          </div>
-                        </div>
+                    dateGroups.map((group) => {
+                      const isCollapsed = Boolean(collapsedCollectionDates[group.dateKey]);
+                      return (
+                        <div
+                          key={group.dateKey}
+                          className="bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-2xs"
+                        >
+                          {/* Distinct Collapsible Date Header Bar */}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCollapsedCollectionDates((prev) => ({
+                                ...prev,
+                                [group.dateKey]: !prev[group.dateKey],
+                              }))
+                            }
+                            className="w-full bg-gradient-to-r from-teal-800 to-slate-800 text-white px-3.5 py-2.5 flex items-center justify-between text-left cursor-pointer hover:opacity-95 transition"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Calendar className="w-4 h-4 text-teal-300 shrink-0" />
+                              <span className="text-xs font-black tracking-wide truncate">
+                                {formatGroupDateHeader(group.dateKey, group.dateObj)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-teal-100">
+                                {group.payments.length}{' '}
+                                {lang === 'hi'
+                                  ? 'पेमेंट'
+                                  : group.payments.length === 1
+                                  ? 'Payment'
+                                  : 'Payments'}
+                              </span>
+                              <span className="text-xs font-black text-emerald-300 bg-black/25 px-2.5 py-0.5 rounded-lg">
+                                +₹{group.totalAmount.toLocaleString('en-IN')}
+                              </span>
+                              {isCollapsed ? (
+                                <ChevronDown className="w-4 h-4 text-teal-200" />
+                              ) : (
+                                <ChevronUp className="w-4 h-4 text-teal-200" />
+                              )}
+                            </div>
+                          </button>
 
-                        {/* All Payments Received on This Date (Sorted Latest Time First) */}
-                        <div className="p-2.5 space-y-2">
-                          {group.payments.map((pay) => {
-                            const custSummary = customerMap.get(
-                              pay.customerName.trim().toLowerCase()
-                            );
-                            const remainingCustomerDue = custSummary ? custSummary.totalDue : 0;
+                          {/* All Payments Received on This Date (Sorted Latest Time First) */}
+                          {!isCollapsed && (
+                            <div className="p-2.5 space-y-2">
+                              {group.payments.map((pay) => {
+                                const custSummary = customerMap.get(
+                                  pay.customerName.trim().toLowerCase()
+                                );
+                                const remainingCustomerDue = custSummary ? custSummary.totalDue : 0;
 
-                            return (
-                              <div
-                                key={pay.id}
-                                onClick={() =>
-                                  setSelectedLedgerCustomer({
-                                    name: pay.customerName,
-                                    phone: pay.customerPhone,
-                                  })
-                                }
-                                className={`p-3 rounded-xl hover:shadow-sm cursor-pointer transition active:scale-99 flex items-start justify-between gap-2.5 group ${
-                                  pay.isUdharCollection
-                                    ? 'bg-orange-50/50 dark:bg-orange-950/30 border-2 border-orange-400 dark:border-orange-500 hover:border-orange-600 shadow-2xs'
-                                    : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-teal-500'
-                                }`}
-                              >
-                                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                return (
                                   <div
-                                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition ${
+                                    key={pay.id}
+                                    onClick={() =>
+                                      setSelectedLedgerCustomer({
+                                        name: pay.customerName,
+                                        phone: pay.customerPhone,
+                                      })
+                                    }
+                                    className={`p-3 rounded-xl hover:shadow-sm cursor-pointer transition active:scale-99 flex items-start justify-between gap-2.5 group ${
                                       pay.isUdharCollection
-                                        ? 'bg-orange-100 dark:bg-orange-900/70 text-orange-600 dark:text-orange-300 border border-orange-300 dark:border-orange-700'
-                                        : 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400'
+                                        ? 'bg-orange-50/50 dark:bg-orange-950/30 border-2 border-orange-400 dark:border-orange-500 hover:border-orange-600 shadow-2xs'
+                                        : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80 hover:border-teal-500'
                                     }`}
                                   >
-                                    <ArrowDownRight className="w-4 h-4" />
-                                  </div>
-
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <h4 className="font-black text-xs text-slate-900 dark:text-white truncate">
-                                        {pay.customerName}
-                                      </h4>
-                                      <span
-                                        className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${
-                                          pay.paymentMethod === 'cash'
-                                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
-                                            : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
+                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                      <div
+                                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition ${
+                                          pay.isUdharCollection
+                                            ? 'bg-orange-100 dark:bg-orange-900/70 text-orange-600 dark:text-orange-300 border border-orange-300 dark:border-orange-700'
+                                            : 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400'
                                         }`}
                                       >
-                                        {pay.paymentMethod}
+                                        <ArrowDownRight className="w-4 h-4" />
+                                      </div>
+
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          <h4 className="font-black text-xs text-slate-900 dark:text-white truncate">
+                                            {pay.customerName}
+                                          </h4>
+                                          <span
+                                            className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${
+                                              pay.paymentMethod === 'cash'
+                                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                                                : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
+                                            }`}
+                                          >
+                                            {pay.paymentMethod}
+                                          </span>
+                                          {pay.isUdharCollection ? (
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-orange-500 text-white shadow-2xs">
+                                              {lang === 'hi' ? 'उधार वसूली' : 'UDHAR COLLECTION'}
+                                            </span>
+                                          ) : (
+                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                                              {lang === 'hi' ? 'सीधा बिल' : 'Direct Bill'}
+                                            </span>
+                                          )}
+                                          {pay.isPadBill && (
+                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                                              PAD BILL
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
+                                          <span className="font-extrabold text-slate-700 dark:text-slate-300">
+                                            {new Date(pay.timestamp).toLocaleTimeString([], {
+                                              hour: '2-digit',
+                                              minute: '2-digit',
+                                            })}
+                                          </span>
+                                          <span>•</span>
+                                          <span
+                                            className={`font-mono font-semibold ${
+                                              pay.isUdharCollection
+                                                ? 'text-orange-700 dark:text-orange-300'
+                                                : 'text-blue-600 dark:text-blue-400'
+                                            }`}
+                                          >
+                                            {pay.billNumber}
+                                          </span>
+                                        </div>
+
+                                        {pay.notes && (
+                                          <div
+                                            className={`mt-1.5 px-2 py-1 rounded-lg text-[10px] font-bold flex items-start gap-1 ${
+                                              pay.isUdharCollection
+                                                ? 'bg-orange-100/80 dark:bg-orange-950/60 text-orange-950 dark:text-orange-200 border border-orange-200 dark:border-orange-800/80'
+                                                : 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300'
+                                            }`}
+                                          >
+                                            <span className="shrink-0">💬</span>
+                                            <span className="break-words">{pay.notes}</span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                                      <span
+                                        className={`text-sm font-black block ${
+                                          pay.isUdharCollection
+                                            ? 'text-orange-600 dark:text-orange-400'
+                                            : 'text-emerald-600 dark:text-emerald-400'
+                                        }`}
+                                      >
+                                        +₹{pay.amount.toLocaleString('en-IN')}
                                       </span>
-                                      {pay.isUdharCollection ? (
-                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-orange-500 text-white shadow-2xs">
-                                          {lang === 'hi' ? 'उधार वसूली' : 'UDHAR COLLECTION'}
+                                      {remainingCustomerDue > 0 ? (
+                                        <span className="text-[9px] font-extrabold text-rose-600 dark:text-rose-400 block">
+                                          {lang === 'hi' ? 'शेष बाकी:' : 'Bal Due:'} ₹
+                                          {remainingCustomerDue.toLocaleString('en-IN')}
                                         </span>
                                       ) : (
-                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                                          {lang === 'hi' ? 'सीधा बिल' : 'Direct Bill'}
-                                        </span>
-                                      )}
-                                      {pay.isPadBill && (
-                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                                          PAD BILL
+                                        <span className="text-[9px] font-bold text-teal-600 dark:text-teal-400 block">
+                                          {lang === 'hi' ? 'खाता क्लियर' : 'All Clear'}
                                         </span>
                                       )}
                                     </div>
-
-                                    <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
-                                      <span className="font-extrabold text-slate-700 dark:text-slate-300">
-                                        {new Date(pay.timestamp).toLocaleTimeString([], {
-                                          hour: '2-digit',
-                                          minute: '2-digit',
-                                        })}
-                                      </span>
-                                      <span>•</span>
-                                      <span
-                                        className={`font-mono font-semibold ${
-                                          pay.isUdharCollection
-                                            ? 'text-orange-700 dark:text-orange-300'
-                                            : 'text-blue-600 dark:text-blue-400'
-                                        }`}
-                                      >
-                                        {pay.billNumber}
-                                      </span>
-                                    </div>
-
-                                    {pay.notes && (
-                                      <div
-                                        className={`mt-1.5 px-2 py-1 rounded-lg text-[10px] font-bold flex items-start gap-1 ${
-                                          pay.isUdharCollection
-                                            ? 'bg-orange-100/80 dark:bg-orange-950/60 text-orange-950 dark:text-orange-200 border border-orange-200 dark:border-orange-800/80'
-                                            : 'bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300'
-                                        }`}
-                                      >
-                                        <span className="shrink-0">💬</span>
-                                        <span className="break-words">{pay.notes}</span>
-                                      </div>
-                                    )}
                                   </div>
-                                </div>
-
-                                <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                                  <span
-                                    className={`text-sm font-black block ${
-                                      pay.isUdharCollection
-                                        ? 'text-orange-600 dark:text-orange-400'
-                                        : 'text-emerald-600 dark:text-emerald-400'
-                                    }`}
-                                  >
-                                    +₹{pay.amount.toLocaleString('en-IN')}
-                                  </span>
-                                  {remainingCustomerDue > 0 ? (
-                                    <span className="text-[9px] font-extrabold text-rose-600 dark:text-rose-400 block">
-                                      {lang === 'hi' ? 'शेष बाकी:' : 'Bal Due:'} ₹
-                                      {remainingCustomerDue.toLocaleString('en-IN')}
-                                    </span>
-                                  ) : (
-                                    <span className="text-[9px] font-bold text-teal-600 dark:text-teal-400 block">
-                                      {lang === 'hi' ? 'खाता क्लियर' : 'All Clear'}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               );
@@ -2310,6 +2755,34 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           }}
         />
       )}
+
+      {/* STORE REPORTS & KHATA FULL DETAILS POP-UP MODAL */}
+      <StoreReportKhataDetailModal
+        isOpen={isStoreKhataDetailOpen}
+        onClose={() => setIsStoreKhataDetailOpen(false)}
+        bills={bills}
+        expenses={expenses}
+        lang={lang}
+        onViewBill={onViewBill}
+        onOpenCustomerLedger={(name, phone) => {
+          setSelectedLedgerCustomer({ name, phone });
+        }}
+        onOpenBreakdownMode={(mode) => {
+          setSelectedBreakdownMode(mode);
+        }}
+      />
+
+      {/* TOTAL RECEIVED PAYMENTS & DAY-WISE NET AFTER EXPENSE POP-UP MODAL */}
+      <TotalCollectionDetailModal
+        isOpen={isTotalCollectionDetailOpen}
+        onClose={() => setIsTotalCollectionDetailOpen(false)}
+        bills={bills}
+        expenses={expenses}
+        lang={lang}
+        onOpenCustomerLedger={(name, phone) => {
+          setSelectedLedgerCustomer({ name, phone });
+        }}
+      />
     </div>
   );
 };

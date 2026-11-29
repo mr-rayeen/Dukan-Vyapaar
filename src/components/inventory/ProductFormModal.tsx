@@ -1,9 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Product } from '../../types';
 import { PackSizeSelector } from '../common/PackSizeSelector';
 import { composePieces, decomposePieces } from '../../utils/stockLogic';
 import { generateUniqueId } from '../../utils/idGenerator';
-import { X, Package, Tag, Barcode, DollarSign, AlertTriangle, Trash2 } from 'lucide-react';
+import { compressProductImage } from '../../utils/imageUtils';
+import {
+  X,
+  Package,
+  Tag,
+  Barcode,
+  DollarSign,
+  AlertTriangle,
+  Trash2,
+  Camera,
+  Image as ImageIcon,
+} from 'lucide-react';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -35,8 +46,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [salePriceLadi, setSalePriceLadi] = useState<number>(12);
   const [salePriceBox, setSalePriceBox] = useState<number>(280);
   const [lowStockThresholdPieces, setLowStockThresholdPieces] = useState<number>(24);
+  const [productImage, setProductImage] = useState<string>('');
+  const [isUploadingImage, setIsUploadingImage] = useState<boolean>(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -53,6 +67,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         setSalePriceLadi(productToEdit.salePricePiece || 12);
         setSalePriceBox(productToEdit.salePriceCarton || 280);
         setLowStockThresholdPieces(productToEdit.lowStockThresholdPieces || 24);
+        setProductImage(productToEdit.image || '');
       } else {
         setName('');
         setHindiName('');
@@ -65,6 +80,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         setSalePriceLadi(12);
         setSalePriceBox(280);
         setLowStockThresholdPieces(24);
+        setProductImage('');
       }
       setIsConfirmingDelete(false);
       setError(null);
@@ -77,6 +93,28 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setSalePriceLadi(val);
     if (packSize > 0 && (!salePriceBox || salePriceBox === 0)) {
       setSalePriceBox(Math.round(val * packSize * 0.95)); // standard 5% bulk discount
+    }
+  };
+
+  const handleImageFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setIsUploadingImage(true);
+      const compressed = await compressProductImage(file);
+      setProductImage(compressed);
+      setError(null);
+    } catch {
+      setError(
+        lang === 'hi'
+          ? 'फोटो लोड करने में समस्या आई। कृपया दूसरी फोटो चुनें।'
+          : 'Failed to process image. Please try another photo.'
+      );
+    } finally {
+      setIsUploadingImage(false);
+      if (imageInputRef.current) {
+        imageInputRef.current.value = '';
+      }
     }
   };
 
@@ -105,6 +143,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       salePricePiece: salePriceLadi || 0,
       salePriceCarton: salePriceBox || 0,
       lowStockThresholdPieces: lowStockThresholdPieces || packSize,
+      image: productImage || undefined,
       createdAt: productToEdit ? productToEdit.createdAt : new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -150,6 +189,82 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               {error}
             </div>
           )}
+
+          {/* Product Photo Picker Card (To Show Product Image to Customers) */}
+          <div className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3 flex items-center justify-between gap-3">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageFileSelect}
+              className="hidden"
+            />
+            <div className="flex items-center gap-3 min-w-0">
+              {productImage ? (
+                <div className="w-14 h-14 rounded-xl overflow-hidden border-2 border-emerald-500 bg-white shrink-0 shadow-xs">
+                  <img
+                    src={productImage}
+                    alt={name || 'Product'}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div
+                  onClick={() => imageInputRef.current?.click()}
+                  className="w-14 h-14 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 flex flex-col items-center justify-center text-slate-400 hover:border-emerald-500 hover:text-emerald-600 cursor-pointer transition shrink-0"
+                >
+                  <Camera className="w-5 h-5" />
+                  <span className="text-[8px] font-bold mt-0.5">
+                    {lang === 'hi' ? 'फोटो' : 'Photo'}
+                  </span>
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <span className="text-xs font-black text-slate-800 dark:text-slate-100 block">
+                  {lang === 'hi' ? 'प्रोडक्ट की फोटो (Product Image)' : 'Product Image'}
+                </span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                  {lang === 'hi'
+                    ? 'ग्राहक को फोटो क्लिक करके बड़ा दिखाने के लिए'
+                    : 'Tap image in inventory to show full-screen to customer'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={isUploadingImage}
+                onClick={() => imageInputRef.current?.click()}
+                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1 shadow-2xs active:scale-95 transition"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>
+                  {isUploadingImage
+                    ? '...'
+                    : productImage
+                    ? lang === 'hi'
+                      ? 'बदलें'
+                      : 'Change'
+                    : lang === 'hi'
+                    ? 'फोटो लगाएं'
+                    : 'Set Photo'}
+                </span>
+              </button>
+
+              {productImage && (
+                <button
+                  type="button"
+                  onClick={() => setProductImage('')}
+                  className="p-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition"
+                  title={lang === 'hi' ? 'फोटो हटाएं' : 'Remove Photo'}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
 
           {/* Product Basic Info */}
           <div className="space-y-2.5">
