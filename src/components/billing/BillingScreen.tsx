@@ -64,6 +64,39 @@ interface BillingScreenProps {
   isBarsHidden?: boolean;
 }
 
+interface ActiveCartDraft {
+  cart?: BillItem[];
+  isOldPadBill?: boolean;
+  recentlyAddedIds?: string[];
+  selectedBulkProductIds?: string[];
+  isSmartSettleEnabled?: boolean;
+  smartSettleWaiver?: number;
+  cartSchemeFreeQty?: number;
+  cartSchemeFreeProductId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  paymentMethod?: PaymentMethod;
+  discount?: number;
+  customPadBillNo?: string;
+  directPadTotal?: string;
+  alreadyPaidOnPad?: string;
+  alreadyPaidMethod?: 'cash' | 'upi';
+  padNotes?: string;
+}
+
+const CART_DRAFT_STORAGE_KEY = 'dukaan_active_cart_draft_v1';
+
+const loadStoredCartDraft = (): ActiveCartDraft => {
+  try {
+    const raw = localStorage.getItem(CART_DRAFT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
 export const BillingScreen: React.FC<BillingScreenProps> = ({
   products,
   bills,
@@ -73,21 +106,45 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   onOpenSuccessModal,
   isBarsHidden = false,
 }) => {
+  const initialCartDraft = useMemo(() => loadStoredCartDraft(), []);
+
   // Billing Mode: normal sale bill vs old pad udhar bill (no stock deduction)
-  const [isOldPadBill, setIsOldPadBill] = useState<boolean>(false);
+  const [isOldPadBill, setIsOldPadBill] = useState<boolean>(() => Boolean(initialCartDraft.isOldPadBill));
 
   // Search & Cart state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [cart, setCart] = useState<BillItem[]>([]);
+  const [cart, setCart] = useState<BillItem[]>(() =>
+    Array.isArray(initialCartDraft.cart) ? initialCartDraft.cart : []
+  );
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Track recently added product IDs so recently added items automatically float to the very top of the billing list
-  const [recentlyAddedIds, setRecentlyAddedIds] = useState<string[]>([]);
+  const [recentlyAddedIds, setRecentlyAddedIds] = useState<string[]>(() =>
+    Array.isArray(initialCartDraft.recentlyAddedIds) ? initialCartDraft.recentlyAddedIds : []
+  );
 
   // Track which cart items have custom rate editor expanded (hidden by default!)
   const [customRateOpenMap, setCustomRateOpenMap] = useState<Record<string, boolean>>({});
+
+  // Multi-Select Bulk Price Change inside Cart Drawer (Always-on checkboxes + Floating 'Bulk Price Edit' button + Modal)
+  const [isBulkPriceModalOpen, setIsBulkPriceModalOpen] = useState<boolean>(false);
+  const [selectedBulkProductIds, setSelectedBulkProductIds] = useState<string[]>(() =>
+    Array.isArray(initialCartDraft.selectedBulkProductIds)
+      ? initialCartDraft.selectedBulkProductIds
+      : []
+  );
+  const [bulkPiecePriceInput, setBulkPiecePriceInput] = useState<string>('');
+  const [bulkCartonPriceInput, setBulkCartonPriceInput] = useState<string>('');
+
+  // Smart Settle Toggle state inside Cart View (e.g. 293 -> 290 with ₹3 waiver, marks bill 100% paid with ₹0 due & ledger note)
+  const [isSmartSettleEnabled, setIsSmartSettleEnabled] = useState<boolean>(() =>
+    Boolean(initialCartDraft.isSmartSettleEnabled)
+  );
+  const [smartSettleWaiver, setSmartSettleWaiver] = useState<number>(() =>
+    typeof initialCartDraft.smartSettleWaiver === 'number' ? initialCartDraft.smartSettleWaiver : 0
+  );
 
   // Product Image Showcase Viewer & Full-Page Product Catalogue State
   const [viewerProduct, setViewerProduct] = useState<Product | null>(null);
@@ -102,8 +159,14 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
   // Whole-Cart Scheme state (e.g. 20 ladi par 1 ladi free across entire cart!)
   const [isCartSchemeOpen, setIsCartSchemeOpen] = useState<boolean>(false);
-  const [cartSchemeFreeQty, setCartSchemeFreeQty] = useState<number>(0);
-  const [cartSchemeFreeProductId, setCartSchemeFreeProductId] = useState<string>('');
+  const [cartSchemeFreeQty, setCartSchemeFreeQty] = useState<number>(() =>
+    typeof initialCartDraft.cartSchemeFreeQty === 'number' ? initialCartDraft.cartSchemeFreeQty : 0
+  );
+  const [cartSchemeFreeProductId, setCartSchemeFreeProductId] = useState<string>(() =>
+    typeof initialCartDraft.cartSchemeFreeProductId === 'string'
+      ? initialCartDraft.cartSchemeFreeProductId
+      : ''
+  );
 
   // Custom Mix / Presets state
   const [presets, setPresets] = useState<BillingPreset[]>(() => getStoredBillingPresets());
@@ -124,24 +187,84 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   }, [presets]);
 
   // Customer & Payment state
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
-  const [discount, setDiscount] = useState<number>(0);
+  const [customerName, setCustomerName] = useState(() => initialCartDraft.customerName || '');
+  const [customerPhone, setCustomerPhone] = useState(() => initialCartDraft.customerPhone || '');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
+    initialCartDraft.paymentMethod || 'cash'
+  );
+  const [discount, setDiscount] = useState<number>(() =>
+    typeof initialCartDraft.discount === 'number' ? initialCartDraft.discount : 0
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Old Pad Udhar specific fields
-  const [customPadBillNo, setCustomPadBillNo] = useState<string>('');
+  const [customPadBillNo, setCustomPadBillNo] = useState<string>(() =>
+    initialCartDraft.customPadBillNo || ''
+  );
   const [padBillDate, setPadBillDate] = useState<string>(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
       d.getDate()
     ).padStart(2, '0')}`;
   });
-  const [directPadTotal, setDirectPadTotal] = useState<string>('');
-  const [alreadyPaidOnPad, setAlreadyPaidOnPad] = useState<string>('');
-  const [alreadyPaidMethod, setAlreadyPaidMethod] = useState<'cash' | 'upi'>('cash');
-  const [padNotes, setPadNotes] = useState<string>('');
+  const [directPadTotal, setDirectPadTotal] = useState<string>(() =>
+    initialCartDraft.directPadTotal || ''
+  );
+  const [alreadyPaidOnPad, setAlreadyPaidOnPad] = useState<string>(() =>
+    initialCartDraft.alreadyPaidOnPad || ''
+  );
+  const [alreadyPaidMethod, setAlreadyPaidMethod] = useState<'cash' | 'upi'>(() =>
+    initialCartDraft.alreadyPaidMethod || 'cash'
+  );
+  const [padNotes, setPadNotes] = useState<string>(() => initialCartDraft.padNotes || '');
+
+  // Persist active cart and billing draft to localStorage so items stay in cart even if app is closed or reopened
+  useEffect(() => {
+    try {
+      const draft: ActiveCartDraft = {
+        cart,
+        isOldPadBill,
+        recentlyAddedIds,
+        selectedBulkProductIds: selectedBulkProductIds.filter((id) =>
+          cart.some((item) => item.productId === id)
+        ),
+        isSmartSettleEnabled,
+        smartSettleWaiver,
+        cartSchemeFreeQty,
+        cartSchemeFreeProductId,
+        customerName,
+        customerPhone,
+        paymentMethod,
+        discount,
+        customPadBillNo,
+        directPadTotal,
+        alreadyPaidOnPad,
+        alreadyPaidMethod,
+        padNotes,
+      };
+      localStorage.setItem(CART_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [
+    cart,
+    isOldPadBill,
+    recentlyAddedIds,
+    selectedBulkProductIds,
+    isSmartSettleEnabled,
+    smartSettleWaiver,
+    cartSchemeFreeQty,
+    cartSchemeFreeProductId,
+    customerName,
+    customerPhone,
+    paymentMethod,
+    discount,
+    customPadBillNo,
+    directPadTotal,
+    alreadyPaidOnPad,
+    alreadyPaidMethod,
+    padNotes,
+  ]);
 
   // Auto-generate Bill Number based on timestamp / random sequence
   const [billSeq, setBillSeq] = useState(() => Math.floor(1000 + Math.random() * 9000));
@@ -420,9 +543,14 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     const removed = cart.find((item) => item.productId === productId);
     const nextCart = cart.filter((item) => item.productId !== productId);
     setCart(nextCart);
+    setSelectedBulkProductIds((prev) => prev.filter((id) => id !== productId));
     if (nextCart.length === 0) {
       setCartSchemeFreeQty(0);
       setIsCartSchemeOpen(false);
+      setIsBulkPriceModalOpen(false);
+      setSelectedBulkProductIds([]);
+      setIsSmartSettleEnabled(false);
+      setSmartSettleWaiver(0);
     } else if (cartSchemeFreeProductId === productId) {
       setCartSchemeFreeProductId(nextCart[0].productId);
     }
@@ -434,6 +562,163 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         duration: 1500,
       });
     }
+  };
+
+  // Unified category resolver for any cart product
+  const getCartItemCategory = (productId: string): string => {
+    const prod = products.find((p) => p.id === productId);
+    return prod?.category?.trim() || (lang === 'hi' ? 'अन्य (General)' : 'General');
+  };
+
+  // Multi-Select Bulk Price Helpers inside Cart
+  const handleToggleBulkSelectProduct = (productId: string) => {
+    setSelectedBulkProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId]
+    );
+  };
+
+  const handleSelectAllBulkProducts = () => {
+    setSelectedBulkProductIds(cart.map((item) => item.productId));
+  };
+
+  const handleClearBulkSelection = () => {
+    setSelectedBulkProductIds([]);
+  };
+
+  const handleSelectBulkByCategory = (categoryName: string) => {
+    const matchingIds = cart
+      .filter((item) => getCartItemCategory(item.productId) === categoryName)
+      .map((item) => item.productId);
+
+    setSelectedBulkProductIds((prev) => {
+      const allAlreadySelected =
+        matchingIds.length > 0 && matchingIds.every((id) => prev.includes(id));
+      if (allAlreadySelected) {
+        return prev.filter((id) => !matchingIds.includes(id));
+      }
+      return Array.from(new Set([...prev, ...matchingIds]));
+    });
+  };
+
+  const handleApplyBulkPriceToSelected = () => {
+    if (selectedBulkProductIds.length === 0) {
+      showToast({
+        type: 'warning',
+        title: lang === 'hi' ? 'कोई आइटम नहीं चुना गया' : 'No Items Selected',
+        message:
+          lang === 'hi'
+            ? 'कृपया पहले चेकबॉक्स से उन आइटम्स को चुनें जिनका रेट एक साथ बदलना है।'
+            : 'Please select items using the checkboxes first.',
+      });
+      return;
+    }
+
+    const hasPieceRate = bulkPiecePriceInput.trim() !== '';
+    const hasCartonRate = bulkCartonPriceInput.trim() !== '';
+    const parsedPieceRate = parseFloat(bulkPiecePriceInput);
+    const parsedCartonRate = parseFloat(bulkCartonPriceInput);
+
+    if (
+      (!hasPieceRate && !hasCartonRate) ||
+      (hasPieceRate && (isNaN(parsedPieceRate) || parsedPieceRate < 0)) ||
+      (hasCartonRate && (isNaN(parsedCartonRate) || parsedCartonRate < 0))
+    ) {
+      showToast({
+        type: 'warning',
+        title: lang === 'hi' ? 'नया रेट दर्ज करें' : 'Enter New Rate',
+        message:
+          lang === 'hi'
+            ? 'कृपया नया लड़ी रेट (₹/Ladi) या बॉक्स रेट (₹/Box) दर्ज करें।'
+            : 'Please enter a valid new Ladi price or Box price.',
+      });
+      return;
+    }
+
+    const updatedCart = cart.map((item) => {
+      if (!selectedBulkProductIds.includes(item.productId)) {
+        return item;
+      }
+      const nextPiecePrice =
+        hasPieceRate && !isNaN(parsedPieceRate) ? Math.max(0, parsedPieceRate) : item.piecePrice;
+      const nextCartonPrice =
+        hasCartonRate && !isNaN(parsedCartonRate)
+          ? Math.max(0, parsedCartonRate)
+          : item.cartonPrice;
+      const nextTotalAmount = calculateItemTotal(
+        item.cartonQty,
+        item.pieceQty,
+        nextCartonPrice,
+        nextPiecePrice
+      );
+      return {
+        ...item,
+        piecePrice: nextPiecePrice,
+        cartonPrice: nextCartonPrice,
+        totalAmount: nextTotalAmount,
+      };
+    });
+
+    setCart(updatedCart);
+    setErrorMessage(null);
+
+    const rateSummaryParts: string[] = [];
+    if (hasPieceRate && !isNaN(parsedPieceRate)) {
+      rateSummaryParts.push(`₹${parsedPieceRate}/Ladi`);
+    }
+    if (hasCartonRate && !isNaN(parsedCartonRate)) {
+      rateSummaryParts.push(`₹${parsedCartonRate}/Box`);
+    }
+
+    showToast({
+      type: 'success',
+      title:
+        lang === 'hi'
+          ? `✨ ${selectedBulkProductIds.length} आइटम का रेट बदल गया!`
+          : `✨ Updated Price for ${selectedBulkProductIds.length} Items!`,
+      message:
+        lang === 'hi'
+          ? `नया रेट (${rateSummaryParts.join(' • ')}) चुने गए सभी ${selectedBulkProductIds.length} आइटम्स पर लागू हो गया।`
+          : `Applied ${rateSummaryParts.join(' • ')} to ${selectedBulkProductIds.length} selected items.`,
+    });
+
+    setBulkPiecePriceInput('');
+    setBulkCartonPriceInput('');
+    setIsBulkPriceModalOpen(false);
+  };
+
+  const handleResetBulkPriceToDefault = () => {
+    const targetIds =
+      selectedBulkProductIds.length > 0
+        ? selectedBulkProductIds
+        : cart.map((item) => item.productId);
+
+    const updatedCart = cart.map((item) => {
+      if (!targetIds.includes(item.productId)) return item;
+      const prod = products.find((p) => p.id === item.productId);
+      if (!prod) return item;
+      const nextTotalAmount = calculateItemTotal(
+        item.cartonQty,
+        item.pieceQty,
+        prod.salePriceCarton,
+        prod.salePricePiece
+      );
+      return {
+        ...item,
+        cartonPrice: prod.salePriceCarton,
+        piecePrice: prod.salePricePiece,
+        totalAmount: nextTotalAmount,
+      };
+    });
+
+    setCart(updatedCart);
+    showToast({
+      type: 'info',
+      title: lang === 'hi' ? 'डिफ़ॉल्ट रेट रीसेट हो गया' : 'Default Prices Restored',
+      message:
+        lang === 'hi'
+          ? `${targetIds.length} आइटम का डिफ़ॉल्ट स्टोर रेट लागू कर दिया गया।`
+          : `Restored default prices for ${targetIds.length} items.`,
+    });
   };
 
   // Apply a Preset (Random Mix Box OR Fixed Custom Bundle) with 1 Click!
@@ -846,7 +1131,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
     cart.forEach((item) => {
       const prod = products.find((p) => p.id === item.productId);
-      const cat = prod?.category || (lang === 'hi' ? 'अन्य (General)' : 'General');
+      const cat = prod?.category?.trim() || (lang === 'hi' ? 'अन्य (General)' : 'General');
       const itemTotalLadi = item.cartonQty * item.packSize + item.pieceQty;
       const existing = map.get(cat) || {
         category: cat,
@@ -917,9 +1202,20 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     return cart.reduce((acc, item) => acc + item.totalAmount, 0);
   }, [cart]);
 
-  const grandTotal = useMemo(() => {
+  // Base total after regular discount, before Smart Settle waiver
+  const baseTotalBeforeSmartWaiver = useMemo(() => {
     return Math.max(0, Math.round(subtotal - (discount || 0)));
   }, [subtotal, discount]);
+
+  // Effective Smart Settle waiver amount (e.g., ₹3 on a ₹293 bill -> ₹290 settled)
+  const effectiveSmartWaiver = useMemo(() => {
+    if (!isSmartSettleEnabled) return 0;
+    return Math.min(baseTotalBeforeSmartWaiver, Math.max(0, Math.round(smartSettleWaiver || 0)));
+  }, [isSmartSettleEnabled, smartSettleWaiver, baseTotalBeforeSmartWaiver]);
+
+  const grandTotal = useMemo(() => {
+    return Math.max(0, baseTotalBeforeSmartWaiver - effectiveSmartWaiver);
+  }, [baseTotalBeforeSmartWaiver, effectiveSmartWaiver]);
 
   // Effective Pad Bill Total (either from cart items if cart has items, or from directPadTotal input)
   const effectivePadTotal = useMemo(() => {
@@ -1045,8 +1341,16 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       }
 
       const billId = generateUniqueId('bill');
+      const isPadSmartSettled = isSmartSettleEnabled && effectiveSmartWaiver > 0;
+      const finalPadPaidAmt = isPadSmartSettled ? effectivePadTotal : parsedAlreadyPaid;
+      const padSmartSettleNote = isPadSmartSettled
+        ? lang === 'hi'
+          ? `Smart Settle: ₹${baseTotalBeforeSmartWaiver} में से ₹${effectiveSmartWaiver} छुट्टा/छूट एडजस्टमेंट • ₹${effectivePadTotal} में पूर्ण सेटल (बकाया ₹0)`
+          : `Smart Settle: ₹${effectiveSmartWaiver} waiver on ₹${baseTotalBeforeSmartWaiver} • Settled at ₹${effectivePadTotal} (Due ₹0)`
+        : undefined;
+
       const initialPayments =
-        parsedAlreadyPaid > 0
+        finalPadPaidAmt > 0
           ? [
               {
                 id: generateUniqueId('pay'),
@@ -1054,17 +1358,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 billNumber: currentBillNumber,
                 customerName: customerName.trim(),
                 customerPhone: customerPhone.trim() || undefined,
-                amount: parsedAlreadyPaid,
+                amount: finalPadPaidAmt,
                 paymentMethod: alreadyPaidMethod,
                 notes:
-                  lang === 'hi'
+                  padSmartSettleNote ||
+                  (lang === 'hi'
                     ? 'पैड में पहले से जमा (Already Paid on Pad)'
-                    : 'Already Paid on Old Pad',
+                    : 'Already Paid on Old Pad'),
                 date: createdIso,
                 createdAt: createdIso,
               },
             ]
           : [];
+
+      const combinedPadNotes = [padNotes.trim(), padSmartSettleNote]
+        .filter(Boolean)
+        .join(' • ');
 
       const newPadBill: Bill = {
         id: billId,
@@ -1072,21 +1381,21 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         items: finalItems,
-        subtotal: cart.length > 0 ? subtotal : effectivePadTotal,
-        discount: cart.length > 0 ? discount || 0 : 0,
+        subtotal: cart.length > 0 ? subtotal : baseTotalBeforeSmartWaiver,
+        discount: cart.length > 0 ? (discount || 0) + effectiveSmartWaiver : effectiveSmartWaiver,
         totalAmount: effectivePadTotal,
         cartSchemeFreeQty: cartSchemeFreeQty > 0 ? cartSchemeFreeQty : undefined,
         cartSchemeFreeProductId:
           cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.id : undefined,
         cartSchemeFreeProductName:
           cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
-        paidAmount: parsedAlreadyPaid,
+        paidAmount: finalPadPaidAmt,
         payments: initialPayments,
         paymentMethod: 'udhar',
-        isUdharPaid: parsedAlreadyPaid >= effectivePadTotal,
+        isUdharPaid: isPadSmartSettled || finalPadPaidAmt >= effectivePadTotal,
         isOldPadBill: true,
         noStockDeduction: true,
-        padNotes: padNotes.trim() || undefined,
+        padNotes: combinedPadNotes || undefined,
         createdAt: createdIso,
       };
 
@@ -1105,11 +1414,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       // Reset form
       setCart([]);
       setCustomRateOpenMap({});
+      setSelectedBulkProductIds([]);
+      setIsBulkPriceModalOpen(false);
       setCartSchemeFreeQty(0);
       setIsCartSchemeOpen(false);
       setCustomerName('');
       setCustomerPhone('');
       setDiscount(0);
+      setIsSmartSettleEnabled(false);
+      setSmartSettleWaiver(0);
       setCustomPadBillNo('');
       setDirectPadTotal('');
       setAlreadyPaidOnPad('');
@@ -1117,6 +1430,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       setErrorMessage(null);
       setIsCartOpen(false);
       setBillSeq(Math.floor(1000 + Math.random() * 9000));
+      try {
+        localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
 
       onOpenSuccessModal(newPadBill);
       return;
@@ -1166,14 +1484,31 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       return;
     }
 
+    const nowIso = new Date().toISOString();
+    const newBillId = generateUniqueId('bill');
+    const finalCustomerName = customerName.trim() || 'Cash Customer';
+    const totalCombinedDiscount = (discount || 0) + effectiveSmartWaiver;
+
+    const smartSettleLedgerNote =
+      isSmartSettleEnabled && effectiveSmartWaiver > 0
+        ? lang === 'hi'
+          ? `Smart Settle: बिल ₹${baseTotalBeforeSmartWaiver} ➔ ₹${grandTotal} जमा + ₹${effectiveSmartWaiver} छुट्टा/छूट माफ़ (पूर्ण चुकता • बकाया ₹0)`
+          : `Smart Settle: Bill ₹${baseTotalBeforeSmartWaiver} ➔ ₹${grandTotal} Paid + ₹${effectiveSmartWaiver} Waiver Adjustment (Fully Paid • Due ₹0)`
+        : undefined;
+
+    // When Smart Settle is enabled, automatically mark the bill as fully paid in the ledger with a payment record reflecting the waiver
+    const isBillFullyPaid = isSmartSettleEnabled ? true : paymentMethod !== 'udhar';
+    const settledCollectMethod: 'cash' | 'upi' =
+      paymentMethod === 'upi' ? 'upi' : 'cash';
+
     const newBill: Bill = {
-      id: generateUniqueId('bill'),
+      id: newBillId,
       billNumber: currentBillNumber,
-      customerName: customerName.trim() || 'Cash Customer',
+      customerName: finalCustomerName,
       customerPhone: customerPhone.trim(),
       items: [...cart],
       subtotal,
-      discount: discount || 0,
+      discount: totalCombinedDiscount,
       totalAmount: grandTotal,
       cartSchemeFreeQty: cartSchemeFreeQty > 0 ? cartSchemeFreeQty : undefined,
       cartSchemeFreeProductId:
@@ -1181,8 +1516,27 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       cartSchemeFreeProductName:
         cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
       paymentMethod,
-      isUdharPaid: paymentMethod !== 'udhar',
-      createdAt: new Date().toISOString(),
+      isUdharPaid: isBillFullyPaid,
+      paidAmount: isBillFullyPaid ? grandTotal : 0,
+      payments:
+        isSmartSettleEnabled && grandTotal > 0
+          ? [
+              {
+                id: generateUniqueId('pay'),
+                billId: newBillId,
+                billNumber: currentBillNumber,
+                customerName: finalCustomerName,
+                customerPhone: customerPhone.trim() || undefined,
+                amount: grandTotal,
+                paymentMethod: settledCollectMethod,
+                notes: smartSettleLedgerNote,
+                date: nowIso,
+                createdAt: nowIso,
+              },
+            ]
+          : undefined,
+      padNotes: smartSettleLedgerNote,
+      createdAt: nowIso,
     };
 
     onSaveBill(newBill);
@@ -1201,14 +1555,23 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     // Reset Form & Close Floating Cart Drawer
     setCart([]);
     setCustomRateOpenMap({});
+    setSelectedBulkProductIds([]);
+    setIsBulkPriceModalOpen(false);
     setCartSchemeFreeQty(0);
     setIsCartSchemeOpen(false);
     setCustomerName('');
     setCustomerPhone('');
     setDiscount(0);
+    setIsSmartSettleEnabled(false);
+    setSmartSettleWaiver(0);
     setErrorMessage(null);
     setIsCartOpen(false);
     setBillSeq(Math.floor(1000 + Math.random() * 9000));
+    try {
+      localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
 
     // Open Success Modal (WhatsApp share, Print, PDF)
     onOpenSuccessModal(newBill);
@@ -2343,24 +2706,28 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
               )}
             </AnimatePresence>
 
-            {/* Smooth & Simple Cart Bottom Sheet Drawer */}
+            {/* Full-Page Bill Cart View (No Pop-up / Bottom Sheet) */}
             <AnimatePresence>
               {isCartOpen && (
-                <div
-                  onClick={() => setIsCartOpen(false)}
-                  className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-0 sm:p-4"
+                <motion.div
+                  initial={{ opacity: 0, x: 24 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 24 }}
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                  className="fixed inset-0 z-50 w-full h-full bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
                 >
-                  <motion.div
-                    onClick={(e) => e.stopPropagation()}
-                    initial={{ opacity: 0, y: 80 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 80 }}
-                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                    className="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[88vh]"
-                  >
-                    {/* Simple Clean Drawer Header */}
+                  <div className="w-full max-w-3xl mx-auto h-full flex flex-col overflow-hidden bg-white dark:bg-slate-900">
+                    {/* Full-Page Cart Header */}
                     <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsCartOpen(false)}
+                          className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-center active:scale-95"
+                          title={lang === 'hi' ? 'वापस बिलिंग लिस्ट पर जाएं' : 'Back to Billing List'}
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
                         <div
                           className={`w-8 h-8 rounded-xl flex items-center justify-center ${
                             isOldPadBill
@@ -2420,8 +2787,17 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             onClick={() => {
                               setCart([]);
                               setCustomRateOpenMap({});
+                              setSelectedBulkProductIds([]);
+                              setIsBulkPriceModalOpen(false);
+                              setIsSmartSettleEnabled(false);
+                              setSmartSettleWaiver(0);
                               setCartSchemeFreeQty(0);
                               setIsCartSchemeOpen(false);
+                              try {
+                                localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
+                              } catch {
+                                // ignore
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-[11px] font-bold transition"
                           >
@@ -2431,14 +2807,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsCartOpen(false)}
-                          className="p-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 transition"
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 text-[11px] font-extrabold transition flex items-center gap-1"
                         >
-                          <X className="w-4 h-4" />
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'और जोड़ें' : 'Add Items'}</span>
                         </button>
                       </div>
                     </div>
 
-                    {/* Total Ladi & Category-wise Ladi Breakdown Bar at Top of Cart */}
+                    {/* Total Ladi & Category-wise Ladi Breakdown Bar + Quick Select All / Clear for Bulk Price Edit */}
                     {cart.length > 0 && (
                       <div className="px-3.5 py-2 bg-emerald-50/80 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/70 shrink-0 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
@@ -2460,28 +2837,85 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           </div>
                         </div>
 
-                        {/* Category-wise Ladi Chips */}
-                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                          {cartCategoryBreakdown.map((catInfo) => (
-                            <span
-                              key={catInfo.category}
-                              className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 whitespace-nowrap shrink-0"
+                        {/* Category-wise Ladi Chips + Multi-Select Quick Controls */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1 min-w-0">
+                            {cartCategoryBreakdown.map((catInfo) => {
+                              const catIds = cart
+                                .filter((it) => getCartItemCategory(it.productId) === catInfo.category)
+                                .map((it) => it.productId);
+                              const isCatSelected =
+                                catIds.length > 0 &&
+                                catIds.every((id) => selectedBulkProductIds.includes(id));
+
+                              return (
+                                <button
+                                  key={catInfo.category}
+                                  type="button"
+                                  onClick={() => handleSelectBulkByCategory(catInfo.category)}
+                                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border whitespace-nowrap shrink-0 transition ${
+                                    isCatSelected
+                                      ? 'bg-indigo-600 text-white border-indigo-600'
+                                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-300'
+                                  }`}
+                                  title={
+                                    lang === 'hi'
+                                      ? 'इस कैटेगरी के सभी आइटम चुनें'
+                                      : 'Select all items in this category'
+                                  }
+                                >
+                                  {isCatSelected ? '✓ ' : '🏷️ '}
+                                  {catInfo.category}:{' '}
+                                  <strong
+                                    className={
+                                      isCatSelected
+                                        ? 'text-white'
+                                        : 'text-emerald-700 dark:text-emerald-400'
+                                    }
+                                  >
+                                    {catInfo.totalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                  </strong>{' '}
+                                  <span
+                                    className={isCatSelected ? 'text-indigo-100' : 'text-slate-400'}
+                                  >
+                                    ({catInfo.itemCount})
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (selectedBulkProductIds.length === cart.length) {
+                                  handleClearBulkSelection();
+                                } else {
+                                  handleSelectAllBulkProducts();
+                                }
+                              }}
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${
+                                selectedBulkProductIds.length === cart.length && cart.length > 0
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50'
+                              }`}
                             >
-                              {catInfo.category}:{' '}
-                              <strong className="text-emerald-700 dark:text-emerald-400">
-                                {catInfo.totalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
-                              </strong>{' '}
-                              <span className="text-slate-400">
-                                ({catInfo.itemCount} {lang === 'hi' ? 'आइटम' : 'items'})
-                              </span>
-                            </span>
-                          ))}
+                              {selectedBulkProductIds.length === cart.length && cart.length > 0
+                                ? lang === 'hi'
+                                  ? 'चयन हटाएं'
+                                  : 'Clear All'
+                                : lang === 'hi'
+                                ? '☑️ सब चुनें'
+                                : '☑️ Select All'}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
 
                     {/* Scrollable Cart Body */}
-                    <div className="p-3.5 overflow-y-auto flex-1 space-y-3">
+                    <div className="p-3.5 overflow-y-auto flex-1 space-y-3 relative">
                       {cart.length === 0 ? (
                         <div className="py-10 text-center text-slate-500 dark:text-slate-400 space-y-3">
                           <Package className="w-9 h-9 mx-auto text-slate-300 dark:text-slate-600" />
@@ -2500,7 +2934,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         </div>
                       ) : (
                         <>
-                          {/* Cart Items List (Clean by default, with optional Custom Rate toggle per item) */}
+                          {/* Cart Items List with Always-Visible Checkbox next to each item */}
                           <div className="space-y-2">
                             {cart.map((item) => {
                               const product = products.find((p) => p.id === item.productId);
@@ -2522,6 +2956,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               const isCustomRateOpen =
                                 Boolean(customRateOpenMap[item.productId]) ||
                                 Boolean(isCustomRateProduct);
+                              const isBulkSelected = selectedBulkProductIds.includes(item.productId);
 
                               return (
                                 <div
@@ -2529,11 +2964,33 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   className={`rounded-xl border p-2.5 transition ${
                                     isExceeded
                                       ? 'border-rose-400 bg-rose-50/40 dark:bg-rose-950/30'
+                                      : isBulkSelected
+                                      ? 'border-2 border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30'
                                       : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50'
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
                                     <div className="flex items-center gap-2 min-w-0 flex-1">
+                                      {/* Always-Visible Checkbox Next to Each Item for Bulk Price Edit */}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleToggleBulkSelectProduct(item.productId)
+                                        }
+                                        className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
+                                          isBulkSelected
+                                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-2xs'
+                                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent hover:border-indigo-400'
+                                        }`}
+                                        title={
+                                          lang === 'hi'
+                                            ? 'एक साथ रेट बदलने के लिए चुनें'
+                                            : 'Select item for Bulk Price Edit'
+                                        }
+                                      >
+                                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                      </button>
+
                                       {product?.image && (
                                         <button
                                           type="button"
@@ -2552,7 +3009,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                           />
                                         </button>
                                       )}
-                                      <div className="min-w-0 flex-1">
+                                      <div
+                                        onClick={() =>
+                                          handleToggleBulkSelectProduct(item.productId)
+                                        }
+                                        className="min-w-0 flex-1 cursor-pointer select-none"
+                                      >
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           <h4 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
                                             {item.productName}
@@ -3179,9 +3641,252 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       )}
                     </div>
 
-                    {/* Sticky Drawer Footer: Discount, Grand Total & Save Bill Button */}
+                    {/* FLOATING 'BULK PRICE EDIT' BAR (Appears automatically when items are selected via checkboxes!) */}
+                    <AnimatePresence>
+                      {selectedBulkProductIds.length > 0 && cart.length > 0 && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 16 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 16 }}
+                          className="px-3.5 py-2 bg-indigo-600 text-white flex items-center justify-between gap-2 shadow-lg shrink-0"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-white/20 font-black text-xs flex items-center justify-center shrink-0">
+                              {selectedBulkProductIds.length}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-black truncate">
+                                {lang === 'hi'
+                                  ? `${selectedBulkProductIds.length} आइटम चुने गए`
+                                  : `${selectedBulkProductIds.length} Items Selected`}
+                              </div>
+                              <div className="text-[10px] text-indigo-100 font-semibold truncate">
+                                {lang === 'hi'
+                                  ? 'एक साथ नया लड़ी / बॉक्स भाव सेट करें'
+                                  : 'Set uniform Ladi or Carton price at once'}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setIsBulkPriceModalOpen(true)}
+                              className="px-3 py-1.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 font-black text-xs shadow-xs active:scale-95 transition flex items-center gap-1.5"
+                            >
+                              <Tag className="w-3.5 h-3.5" />
+                              <span>
+                                {lang === 'hi'
+                                  ? 'Bulk Price Edit (भाव बदलें)'
+                                  : 'Bulk Price Edit'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleClearBulkSelection}
+                              className="p-1.5 rounded-lg bg-indigo-700/80 hover:bg-indigo-800 text-indigo-100"
+                              title={lang === 'hi' ? 'चयन हटाएं' : 'Clear selection'}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Sticky Drawer Footer: Smart Settle Toggle, Discount, Grand Total & Save Bill Button */}
                     {cart.length > 0 && (
                       <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-2.5 shrink-0">
+                        {/* SMART SETTLE TOGGLE CARD (e.g. 293 -> 290, ₹3 waiver, marks bill 100% Fully Paid in Ledger with ₹0 balance due!) */}
+                        <div
+                          className={`rounded-xl border p-2.5 transition space-y-2 ${
+                            isSmartSettleEnabled
+                              ? 'bg-teal-50/90 dark:bg-teal-950/40 border-teal-400 dark:border-teal-600'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextState = !isSmartSettleEnabled;
+                                setIsSmartSettleEnabled(nextState);
+                                if (nextState && smartSettleWaiver === 0) {
+                                  const autoRem =
+                                    baseTotalBeforeSmartWaiver > 10
+                                      ? baseTotalBeforeSmartWaiver % 10
+                                      : 0;
+                                  setSmartSettleWaiver(autoRem);
+                                }
+                              }}
+                              className="flex items-center gap-2 text-left flex-1 min-w-0"
+                            >
+                              <div
+                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                  isSmartSettleEnabled
+                                    ? 'bg-teal-600 text-white'
+                                    : 'bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300'
+                                }`}
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  <span>
+                                    {lang === 'hi'
+                                      ? 'Smart Settle (छुट्टा / राउंड-ऑफ सेटल)'
+                                      : 'Smart Settle (Chutta Waiver Settle)'}
+                                  </span>
+                                  {isSmartSettleEnabled && effectiveSmartWaiver > 0 && (
+                                    <span className="px-1.5 py-0.2 rounded bg-teal-600 text-white text-[9.5px] font-black">
+                                      -₹{effectiveSmartWaiver} Waiver
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
+                                  {isSmartSettleEnabled
+                                    ? lang === 'hi'
+                                      ? `बिल ₹${baseTotalBeforeSmartWaiver} ➔ ₹${grandTotal} में पूर्ण चुकता (लेजर बकाया ₹0)`
+                                      : `Bill ₹${baseTotalBeforeSmartWaiver} ➔ Settled at ₹${grandTotal} (Ledger Due ₹0)`
+                                    : lang === 'hi'
+                                    ? `जैसे ₹293 को ₹290 में सेटल करें (₹3 छूट नोट के साथ बकाया ₹0)`
+                                    : `e.g. Settle ₹293 at ₹290 (₹3 waiver note & ₹0 due in ledger)`}
+                                </p>
+                              </div>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextState = !isSmartSettleEnabled;
+                                setIsSmartSettleEnabled(nextState);
+                                if (nextState && smartSettleWaiver === 0) {
+                                  const autoRem =
+                                    baseTotalBeforeSmartWaiver > 10
+                                      ? baseTotalBeforeSmartWaiver % 10
+                                      : 0;
+                                  setSmartSettleWaiver(autoRem);
+                                }
+                              }}
+                              className={`w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 ${
+                                isSmartSettleEnabled
+                                  ? 'bg-teal-600'
+                                  : 'bg-slate-300 dark:bg-slate-700'
+                              }`}
+                            >
+                              <div
+                                className={`w-4.5 h-4.5 rounded-full bg-white transition-transform ${
+                                  isSmartSettleEnabled ? 'translate-x-4.5' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          {isSmartSettleEnabled && (
+                            <div className="pt-2 border-t border-teal-200/80 dark:border-teal-800/60 space-y-2">
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[10px] font-extrabold text-teal-900 dark:text-teal-200 block mb-0.5">
+                                    {lang === 'hi'
+                                      ? 'छुट्टा छूट / Waiver (₹)'
+                                      : 'Adjustment / Waiver (₹)'}
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={baseTotalBeforeSmartWaiver}
+                                    value={smartSettleWaiver === 0 ? '' : smartSettleWaiver}
+                                    placeholder="0"
+                                    onChange={(e) =>
+                                      setSmartSettleWaiver(
+                                        Math.min(
+                                          baseTotalBeforeSmartWaiver,
+                                          Math.max(0, parseInt(e.target.value) || 0)
+                                        )
+                                      )
+                                    }
+                                    className="w-full bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg px-2.5 py-1 text-xs font-black text-teal-800 dark:text-teal-300 focus:outline-none focus:border-teal-600"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="text-[10px] font-extrabold text-slate-700 dark:text-slate-300 block mb-0.5">
+                                    {lang === 'hi'
+                                      ? 'ग्राहक से प्राप्त सेटल ₹'
+                                      : 'Customer Pays Settled ₹'}
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max={baseTotalBeforeSmartWaiver}
+                                    value={grandTotal === 0 ? '' : grandTotal}
+                                    placeholder={String(baseTotalBeforeSmartWaiver)}
+                                    onChange={(e) => {
+                                      const targetPay = Math.min(
+                                        baseTotalBeforeSmartWaiver,
+                                        Math.max(0, parseInt(e.target.value) || 0)
+                                      );
+                                      setSmartSettleWaiver(
+                                        Math.max(0, baseTotalBeforeSmartWaiver - targetPay)
+                                      );
+                                    }}
+                                    className="w-full bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-700 rounded-lg px-2.5 py-1 text-xs font-black text-emerald-700 dark:text-emerald-300 focus:outline-none focus:border-emerald-600"
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Quick 1-Tap Waiver Adjustment Pills */}
+                              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                                {baseTotalBeforeSmartWaiver > 10 &&
+                                  baseTotalBeforeSmartWaiver % 10 !== 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSmartSettleWaiver(baseTotalBeforeSmartWaiver % 10)
+                                      }
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-black border shrink-0 transition ${
+                                        smartSettleWaiver === baseTotalBeforeSmartWaiver % 10
+                                          ? 'bg-teal-600 text-white border-teal-600'
+                                          : 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-700'
+                                      }`}
+                                    >
+                                      {lang === 'hi'
+                                        ? `✨ ₹${Math.floor(baseTotalBeforeSmartWaiver / 10) * 10} सेटल (-₹${baseTotalBeforeSmartWaiver % 10})`
+                                        : `✨ Settle ₹${Math.floor(baseTotalBeforeSmartWaiver / 10) * 10} (-₹${baseTotalBeforeSmartWaiver % 10})`}
+                                    </button>
+                                  )}
+                                {[1, 2, 3, 5, 10].map((wVal) => (
+                                  <button
+                                    key={wVal}
+                                    type="button"
+                                    onClick={() => setSmartSettleWaiver(wVal)}
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border shrink-0 transition ${
+                                      smartSettleWaiver === wVal
+                                        ? 'bg-teal-600 text-white border-teal-600'
+                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    -₹{wVal}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="text-[10px] font-bold text-teal-900 dark:text-teal-200 bg-teal-100/70 dark:bg-teal-900/40 px-2.5 py-1 rounded-lg flex items-center justify-between">
+                                <span>
+                                  {lang === 'hi'
+                                    ? `✅ लेजर में पूर्ण चुकता (Paid) • बकाया: ₹0`
+                                    : `✅ Marked Fully Paid in Ledger • Due: ₹0`}
+                                </span>
+                                <span className="font-black">
+                                  {lang === 'hi'
+                                    ? `नोट: ₹${effectiveSmartWaiver} छूट`
+                                    : `Note: ₹${effectiveSmartWaiver} Waiver`}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-1.5">
                             <span className="text-slate-500 dark:text-slate-400 font-semibold">
@@ -3195,11 +3900,24 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               onChange={(e) => setDiscount(Math.max(0, parseInt(e.target.value) || 0))}
                               className="w-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
                             />
+                            {discount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setDiscount(0)}
+                                className="text-[10px] font-extrabold text-rose-600 hover:underline"
+                              >
+                                {lang === 'hi' ? 'हटाएं' : 'Reset'}
+                              </button>
+                            )}
                           </div>
 
                           <div className="text-right">
                             <span className="text-[10px] text-slate-400 font-bold uppercase block">
-                              {isOldPadBill && parsedAlreadyPaid > 0
+                              {isSmartSettleEnabled && effectiveSmartWaiver > 0
+                                ? lang === 'hi'
+                                  ? `Smart Settle (₹${baseTotalBeforeSmartWaiver} - ₹${effectiveSmartWaiver})`
+                                  : `Smart Settle (₹${baseTotalBeforeSmartWaiver} - ₹${effectiveSmartWaiver})`
+                                : isOldPadBill && parsedAlreadyPaid > 0
                                 ? lang === 'hi'
                                   ? `कुल ₹${grandTotal} • बाकी उधार`
                                   : `Total ₹${grandTotal} • Net Due`
@@ -3213,7 +3931,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             </span>
                             <span className="text-lg font-black text-slate-900 dark:text-white">
                               ₹
-                              {(isOldPadBill
+                              {(isOldPadBill && !isSmartSettleEnabled
                                 ? Math.max(0, grandTotal - parsedAlreadyPaid)
                                 : grandTotal
                               ).toLocaleString('en-IN')}
@@ -3234,7 +3952,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           onClick={handleSubmitBill}
                           className={`w-full py-3 rounded-xl font-black text-xs shadow-md flex items-center justify-center gap-1.5 transition active:scale-98 ${
                             stockValidation.isValid && cart.length > 0
-                              ? isOldPadBill
+                              ? isSmartSettleEnabled
+                                ? 'bg-teal-600 hover:bg-teal-500 text-white'
+                                : isOldPadBill
                                 ? 'bg-amber-600 hover:bg-amber-500 text-white'
                                 : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                               : 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
@@ -3246,7 +3966,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             <Sparkles className="w-4 h-4" />
                           )}
                           <span>
-                            {isOldPadBill
+                            {isSmartSettleEnabled
+                              ? lang === 'hi'
+                                ? `Smart Settle बिल सेव करें (Paid • बकाया ₹0) • ₹${grandTotal.toLocaleString(
+                                    'en-IN'
+                                  )}`
+                                : `Save Smart Settled Bill (Paid • Due ₹0) • ₹${grandTotal.toLocaleString(
+                                    'en-IN'
+                                  )}`
+                              : isOldPadBill
                               ? lang === 'hi'
                                 ? `पैड उधार बिल सेव करें (No Stock Cut) • ₹${Math.max(
                                     0,
@@ -3267,6 +3995,262 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         </button>
                       </div>
                     )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* BULK PRICE EDIT MODAL (Opened when clicking Floating 'Bulk Price Edit' Button) */}
+            <AnimatePresence>
+              {isBulkPriceModalOpen && (
+                <div
+                  onClick={() => setIsBulkPriceModalOpen(false)}
+                  className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4"
+                >
+                  <motion.div
+                    onClick={(e) => e.stopPropagation()}
+                    initial={{ opacity: 0, scale: 0.94, y: 20 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.94, y: 20 }}
+                    className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-indigo-200 dark:border-indigo-800 overflow-hidden"
+                  >
+                    <div className="p-4 bg-gradient-to-r from-indigo-600 to-violet-700 text-white flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                          <Tag className="w-4.5 h-4.5" />
+                        </div>
+                        <div>
+                          <h3 className="font-black text-sm">
+                            {lang === 'hi'
+                              ? 'Bulk Price Edit (एक साथ भाव बदलें)'
+                              : 'Bulk Price Edit'}
+                          </h3>
+                          <p className="text-[11px] text-indigo-100 font-semibold">
+                            {lang === 'hi'
+                              ? `${selectedBulkProductIds.length} चुने गए आइटम का एक समान रेट सेट करें`
+                              : `Set uniform price for ${selectedBulkProductIds.length} selected items`}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsBulkPriceModalOpen(false)}
+                        className="p-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="p-4 space-y-3.5">
+                      {/* 1-Click Category Tags Selection inside Bulk Price Edit Modal */}
+                      {cartCategoryBreakdown.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-extrabold text-indigo-900 dark:text-indigo-200 flex items-center gap-1">
+                              <Tag className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                              <span>
+                                {lang === 'hi'
+                                  ? 'कैटेगरी टैग से एक साथ चुनें (जैसे: नमकीन):'
+                                  : 'Select by Category Tag (1-Tap):'}
+                              </span>
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cartCategoryBreakdown.map((catInfo) => {
+                              const catIds = cart
+                                .filter((it) => getCartItemCategory(it.productId) === catInfo.category)
+                                .map((it) => it.productId);
+                              const selectedInCatCount = catIds.filter((id) =>
+                                selectedBulkProductIds.includes(id)
+                              ).length;
+                              const isAllCatSelected =
+                                catIds.length > 0 && selectedInCatCount === catIds.length;
+                              const isPartialCatSelected =
+                                selectedInCatCount > 0 && !isAllCatSelected;
+
+                              return (
+                                <button
+                                  key={catInfo.category}
+                                  type="button"
+                                  onClick={() => handleSelectBulkByCategory(catInfo.category)}
+                                  className={`px-2.5 py-1 rounded-xl text-[11px] font-black border transition flex items-center gap-1.5 ${
+                                    isAllCatSelected
+                                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                      : isPartialCatSelected
+                                      ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border-indigo-400 dark:border-indigo-600'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                                  }`}
+                                >
+                                  <span>{isAllCatSelected ? '✓' : '🏷️'}</span>
+                                  <span>{catInfo.category}</span>
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.2 rounded-md ${
+                                      isAllCatSelected
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400'
+                                    }`}
+                                  >
+                                    {selectedInCatCount > 0
+                                      ? `${selectedInCatCount}/${catInfo.itemCount}`
+                                      : `${catInfo.itemCount}`}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Selected items preview chips */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-extrabold text-slate-600 dark:text-slate-300">
+                            {lang === 'hi'
+                              ? `चुने गए आइटम (${selectedBulkProductIds.length} / ${cart.length}):`
+                              : `Selected Items (${selectedBulkProductIds.length} / ${cart.length}):`}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleSelectAllBulkProducts}
+                              className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:underline"
+                            >
+                              {lang === 'hi' ? 'सब चुनें' : 'Select All'}
+                            </button>
+                            <span className="text-slate-300">•</span>
+                            <button
+                              type="button"
+                              onClick={handleClearBulkSelection}
+                              className="text-[10px] font-bold text-rose-600 hover:underline"
+                            >
+                              {lang === 'hi' ? 'हटाएं' : 'Clear'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="max-h-24 overflow-y-auto flex flex-wrap gap-1 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                          {cart.map((cItem) => {
+                            const isSel = selectedBulkProductIds.includes(cItem.productId);
+                            return (
+                              <button
+                                key={cItem.productId}
+                                type="button"
+                                onClick={() => handleToggleBulkSelectProduct(cItem.productId)}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold border transition flex items-center gap-1 ${
+                                  isSel
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                <span>{isSel ? '✓' : '+'}</span>
+                                <span className="truncate max-w-[130px]">{cItem.productName}</span>
+                                <span className="opacity-80">(₹{cItem.piecePrice})</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Uniform Ladi Price Input + Quick Rate Pills */}
+                      <div>
+                        <label className="text-xs font-black text-slate-800 dark:text-slate-200 block mb-1">
+                          {lang === 'hi'
+                            ? 'नया लड़ी भाव (Uniform Ladi Price ₹ / Ladi)'
+                            : 'Uniform Ladi Price (₹ / Ladi)'}
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-2 text-sm font-black text-indigo-600">
+                            ₹
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            autoFocus
+                            placeholder={lang === 'hi' ? 'जैसे: 45' : 'e.g. 45'}
+                            value={bulkPiecePriceInput}
+                            onChange={(e) => setBulkPiecePriceInput(e.target.value)}
+                            className="w-full pl-7 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border-2 border-indigo-300 dark:border-indigo-700 rounded-xl text-sm font-black text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar mt-1.5 pb-0.5">
+                          {[40, 42, 43, 44, 45, 46, 48, 50, 55, 90].map((presetRate) => (
+                            <button
+                              key={presetRate}
+                              type="button"
+                              onClick={() => setBulkPiecePriceInput(String(presetRate))}
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-black border shrink-0 transition ${
+                                bulkPiecePriceInput === String(presetRate)
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                              }`}
+                            >
+                              ₹{presetRate}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Uniform Carton / Box Price Input */}
+                      <div>
+                        <label className="text-xs font-extrabold text-slate-600 dark:text-slate-300 block mb-1">
+                          {lang === 'hi'
+                            ? 'नया बॉक्स भाव (Uniform Carton/Box Price ₹) — वैकल्पिक'
+                            : 'Uniform Carton / Box Price (₹ / Box) — Optional'}
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-2 text-sm font-black text-slate-400">
+                            ₹
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder={
+                              lang === 'hi'
+                                ? 'केवल लड़ी रेट बदलने के लिए खाली छोड़ें'
+                                : 'Leave blank to only update Ladi price'
+                            }
+                            value={bulkCartonPriceInput}
+                            onChange={(e) => setBulkCartonPriceInput(e.target.value)}
+                            className="w-full pl-7 pr-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-indigo-600"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Modal Action Buttons */}
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleApplyBulkPriceToSelected}
+                          className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow-md active:scale-95 transition flex items-center justify-center gap-1.5"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>
+                            {lang === 'hi'
+                              ? `${selectedBulkProductIds.length} आइटम पर रेट लागू करें`
+                              : `Apply to ${selectedBulkProductIds.length} Selected Items`}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleResetBulkPriceToDefault();
+                            setIsBulkPriceModalOpen(false);
+                          }}
+                          className="py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-indigo-600 font-extrabold text-xs flex items-center gap-1"
+                          title={
+                            lang === 'hi'
+                              ? 'डिफ़ॉल्ट रेट रीसेट करें'
+                              : 'Reset selected to default price'
+                          }
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'डिफ़ॉल्ट' : 'Reset'}</span>
+                        </button>
+                      </div>
+                    </div>
                   </motion.div>
                 </div>
               )}

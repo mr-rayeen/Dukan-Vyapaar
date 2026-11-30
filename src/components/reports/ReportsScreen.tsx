@@ -67,6 +67,8 @@ interface ReportsScreenProps {
     amount: number;
     paymentMethod: 'cash' | 'upi';
     notes?: string;
+    settleWithWaiver?: boolean;
+    waiverDiscount?: number;
   }) => void;
   onViewBill?: (bill: Bill) => void;
   onDeleteBill?: (billId: string) => void;
@@ -1342,7 +1344,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                             }
                                           >
                                             <Wallet className="w-3 h-3" />
-                                            <span>{lang === 'hi' ? 'किश्त' : 'Part Pay'}</span>
+                                            <span>{lang === 'hi' ? 'किश्त / छूट' : 'Part / Waiver'}</span>
                                           </button>
                                           <button
                                             type="button"
@@ -1750,7 +1752,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                           className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-lg text-xs font-black shadow-xs flex items-center gap-1 transition"
                                         >
                                           <Wallet className="w-3.5 h-3.5" />
-                                          <span>{lang === 'hi' ? 'पार्ट पेमेंट' : 'Part Pay'}</span>
+                                          <span>{lang === 'hi' ? 'किश्त / छूट सेटल' : 'Part / Waiver'}</span>
                                         </button>
 
                                         <button

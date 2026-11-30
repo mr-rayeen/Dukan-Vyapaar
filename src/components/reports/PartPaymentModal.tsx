@@ -30,6 +30,8 @@ interface PartPaymentModalProps {
     amount: number;
     paymentMethod: 'cash' | 'upi';
     notes?: string;
+    settleWithWaiver?: boolean;
+    waiverDiscount?: number;
   }) => void;
   onSettleUdhar?: (billId: string) => void;
   lang: 'hi' | 'en';
@@ -74,6 +76,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
   );
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'upi'>('cash');
   const [notes, setNotes] = useState<string>('');
+  const [settleWithWaiver, setSettleWithWaiver] = useState<boolean>(false);
 
   // Extract all existing customers from bills + saved customer database (deduplicated space-insensitively)
   const existingCustomers = useMemo(() => {
@@ -175,11 +178,21 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
   if (!isOpen) return null;
 
   const parsedAmount = parseFloat(amount) || 0;
+  const shortfall =
+    billRemaining > 0 && parsedAmount > 0 && parsedAmount < billRemaining
+      ? Number((billRemaining - parsedAmount).toFixed(2))
+      : 0;
+  const roundedDown10 = billRemaining > 10 ? Math.floor(billRemaining / 10) * 10 : 0;
+  const roundOffDiff10 =
+    billRemaining > 10 && billRemaining % 10 !== 0
+      ? Number((billRemaining - roundedDown10).toFixed(2))
+      : 0;
 
   // Handlers
   const handleSelectCustomer = (customer: { name: string; phone?: string }) => {
     setSelectedCustomer(customer);
     setSelectedBill(null);
+    setSettleWithWaiver(false);
   };
 
   const handleSelectBillForPartPay = (billToPay: Bill) => {
@@ -188,6 +201,22 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
     const paid = billToPay.paidAmount || (billToPay.isUdharPaid ? total : 0);
     const rem = Math.max(0, total - paid);
     setAmount(rem > 0 ? String(rem) : '');
+    setSettleWithWaiver(false);
+  };
+
+  const handleSelectBillForChuttaSettle = (billToPay: Bill) => {
+    setSelectedBill(billToPay);
+    const total = billToPay.totalAmount;
+    const paid = billToPay.paidAmount || (billToPay.isUdharPaid ? total : 0);
+    const rem = Math.max(0, total - paid);
+    const round10 = rem > 10 ? Math.floor(rem / 10) * 10 : rem;
+    setAmount(String(round10));
+    setSettleWithWaiver(true);
+    setNotes(
+      lang === 'hi'
+        ? `छुट्टा/छूट सेटलमेंट (₹${round10} जमा + ₹${rem - round10} छूट)`
+        : `Chutta Round-off Settle (₹${round10} Paid + ₹${rem - round10} Waiver)`
+    );
   };
 
   const handleSelectBillForFullSettle = (billToPay: Bill) => {
@@ -196,6 +225,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
     const paid = billToPay.paidAmount || (billToPay.isUdharPaid ? total : 0);
     const rem = Math.max(0, total - paid);
     setAmount(String(rem));
+    setSettleWithWaiver(false);
     setNotes(lang === 'hi' ? 'पूर्ण चुकता (Full Settlement)' : 'Full Udhar Settlement');
   };
 
@@ -206,7 +236,22 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
     const custName = selectedBill?.customerName || selectedCustomer?.name || '';
     const custPhone = selectedBill?.customerPhone || selectedCustomer?.phone || '';
 
-    if (selectedBill && parsedAmount >= billRemaining && onSettleUdhar) {
+    if (selectedBill && shortfall > 0 && settleWithWaiver) {
+      onRecordPayment({
+        billId: selectedBill.id,
+        customerName: custName,
+        customerPhone: custPhone,
+        amount: parsedAmount,
+        paymentMethod,
+        notes:
+          notes.trim() ||
+          (lang === 'hi'
+            ? `छुट्टा/छूट सेटलमेंट (₹${parsedAmount} जमा + ₹${shortfall} छूट)`
+            : `Chutta Waiver Settle (₹${parsedAmount} Paid + ₹${shortfall} Waiver)`),
+        settleWithWaiver: true,
+        waiverDiscount: shortfall,
+      });
+    } else if (selectedBill && parsedAmount >= billRemaining && onSettleUdhar) {
       onRecordPayment({
         billId: selectedBill.id,
         customerName: custName,
@@ -528,27 +573,43 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
                             </div>
                           </div>
 
-                          {/* Action Buttons: Full Payment vs Part Payment */}
-                          <div className="grid grid-cols-2 gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => handleSelectBillForFullSettle(b)}
-                              className="py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] rounded-xl shadow-xs active:scale-95 transition flex items-center justify-center gap-1"
-                            >
-                              <CheckCircle className="w-3.5 h-3.5" />
-                              <span>
-                                {lang === 'hi' ? `पूर्ण चुकता (₹${rem})` : `Full Pay (₹${rem})`}
-                              </span>
-                            </button>
+                          {/* Action Buttons: Full Payment vs Part Payment + 1-Tap Chutta Round-Off Settle */}
+                          <div className="space-y-1.5 pt-1">
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectBillForFullSettle(b)}
+                                className="py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] rounded-xl shadow-xs active:scale-95 transition flex items-center justify-center gap-1"
+                              >
+                                <CheckCircle className="w-3.5 h-3.5" />
+                                <span>
+                                  {lang === 'hi' ? `पूर्ण चुकता (₹${rem})` : `Full Pay (₹${rem})`}
+                                </span>
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={() => handleSelectBillForPartPay(b)}
-                              className="py-2 px-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] rounded-xl shadow-xs active:scale-95 transition flex items-center justify-center gap-1"
-                            >
-                              <Wallet className="w-3.5 h-3.5" />
-                              <span>{lang === 'hi' ? 'किश्त (Part Pay)' : 'Part Pay'}</span>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectBillForPartPay(b)}
+                                className="py-2 px-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] rounded-xl shadow-xs active:scale-95 transition flex items-center justify-center gap-1"
+                              >
+                                <Wallet className="w-3.5 h-3.5" />
+                                <span>{lang === 'hi' ? 'किश्त / छूट सेटल' : 'Part / Waiver'}</span>
+                              </button>
+                            </div>
+
+                            {rem > 10 && rem % 10 !== 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectBillForChuttaSettle(b)}
+                                className="w-full py-1.5 px-2.5 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 border border-teal-300 dark:border-teal-700 text-teal-800 dark:text-teal-200 font-black text-[10px] rounded-xl transition flex items-center justify-center gap-1"
+                              >
+                                <span>
+                                  {lang === 'hi'
+                                    ? `✨ छुट्टा सेटल: ₹${Math.floor(rem / 10) * 10} लें + ₹${rem % 10} छूट देकर पूरा सेटल करें`
+                                    : `✨ Chutta Settle: Take ₹${Math.floor(rem / 10) * 10} + Waive ₹${rem % 10} (Full Settle)`}
+                                </span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -621,19 +682,115 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
                   />
                 </div>
 
-                {/* Quick presets */}
+                {/* Quick presets + 1-Tap Chutta Round-Off Preset */}
                 <div className="flex gap-1.5 mt-2 overflow-x-auto pb-0.5">
+                  {roundOffDiff10 > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAmount(String(roundedDown10));
+                        setSettleWithWaiver(true);
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-black rounded-lg border transition shrink-0 ${
+                        parsedAmount === roundedDown10 && settleWithWaiver
+                          ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                          : 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-700 hover:bg-teal-100'
+                      }`}
+                    >
+                      {lang === 'hi'
+                        ? `✨ छुट्टा सेटल: ₹${roundedDown10} (-₹${roundOffDiff10} छूट)`
+                        : `✨ Round Settle: ₹${roundedDown10} (-₹${roundOffDiff10})`}
+                    </button>
+                  )}
                   {presetOptions.map((opt, i) => (
                     <button
                       key={i}
                       type="button"
-                      onClick={() => setAmount(String(opt.val))}
+                      onClick={() => {
+                        setAmount(String(opt.val));
+                        if (opt.val >= billRemaining) {
+                          setSettleWithWaiver(false);
+                        }
+                      }}
                       className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-[11px] font-bold rounded-lg border border-slate-200 dark:border-slate-700 transition shrink-0"
                     >
                       {opt.label}
                     </button>
                   ))}
                 </div>
+
+                {/* Smart Chutta / Waiver vs Part Payment Selector when amount < billRemaining */}
+                {shortfall > 0 && (
+                  <div className="mt-2.5 p-2.5 rounded-2xl border-2 border-teal-200 dark:border-teal-800/80 bg-teal-50/60 dark:bg-teal-950/25 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-extrabold text-slate-700 dark:text-slate-200">
+                        {lang === 'hi'
+                          ? `💡 बाकी अंतर: ₹${shortfall} का क्या करना है?`
+                          : `💡 How to handle remaining ₹${shortfall}?`}
+                      </span>
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-teal-100 dark:bg-teal-900 text-teal-800 dark:text-teal-200">
+                        {lang === 'hi' ? 'छुट्टा समाधान' : 'Chutta Resolution'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSettleWithWaiver(true)}
+                        className={`w-full p-2 rounded-xl border text-left transition flex items-start gap-2 ${
+                          settleWithWaiver
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                        }`}
+                      >
+                        <CheckCircle
+                          className={`w-4 h-4 shrink-0 mt-0.5 ${
+                            settleWithWaiver ? 'text-white' : 'text-emerald-600'
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-black leading-snug">
+                            {lang === 'hi'
+                              ? `बाकी ₹${shortfall} छुट्टा/छूट देकर बिल पूरा सेटल (Paid) करें`
+                              : `Waive remaining ₹${shortfall} as Chutta/Discount & Settle Full Bill`}
+                          </div>
+                          <div
+                            className={`text-[9.5px] font-semibold mt-0.5 leading-tight ${
+                              settleWithWaiver
+                                ? 'text-emerald-50'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {lang === 'hi'
+                              ? `गल्ले में ₹${parsedAmount} ही जुड़ेगा (कैश शॉर्ट नहीं होगा) और बकाया ₹0 हो जाएगा`
+                              : `Records exact ₹${parsedAmount} received (no cash shortage) & marks bill ₹0 due`}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSettleWithWaiver(false)}
+                        className={`w-full p-2 rounded-xl border text-left transition flex items-center gap-2 ${
+                          !settleWithWaiver
+                            ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                        }`}
+                      >
+                        <Wallet
+                          className={`w-4 h-4 shrink-0 ${
+                            !settleWithWaiver ? 'text-slate-950' : 'text-amber-500'
+                          }`}
+                        />
+                        <div className="text-[11px] font-black leading-snug">
+                          {lang === 'hi'
+                            ? `किश्त जमा करें (बाकी ₹${shortfall} उधार बकाया रखें)`
+                            : `Record Part Payment (Keep ₹${shortfall} as Pending Due)`}
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Payment Method */}
@@ -692,7 +849,11 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
               >
                 <CheckCircle className="w-4 h-4" />
                 <span>
-                  {lang === 'hi'
+                  {shortfall > 0 && settleWithWaiver
+                    ? lang === 'hi'
+                      ? `₹${parsedAmount || 0} जमा + ₹${shortfall} छूट (बिल पूरा सेटल करें)`
+                      : `Save ₹${parsedAmount || 0} + Waive ₹${shortfall} (Full Settle)`
+                    : lang === 'hi'
                     ? `₹${parsedAmount || 0} भुगतान दर्ज करें`
                     : `Record ₹${parsedAmount || 0} Payment`}
                 </span>

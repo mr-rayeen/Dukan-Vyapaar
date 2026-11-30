@@ -40,6 +40,8 @@ interface LedgerScreenProps {
     amount: number;
     paymentMethod: 'cash' | 'upi';
     notes?: string;
+    settleWithWaiver?: boolean;
+    waiverDiscount?: number;
   }) => void;
   onViewBill: (bill: Bill) => void;
   onUpdateCustomerInBills?: (
@@ -103,6 +105,7 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
   const [collectMethod, setCollectMethod] = useState<'cash' | 'upi'>('cash');
   const [collectBillId, setCollectBillId] = useState<string>('');
   const [collectNotes, setCollectNotes] = useState('');
+  const [collectSettleWithWaiver, setCollectSettleWithWaiver] = useState(false);
 
   // Date-wise Collapse state inside Customer Profile
   const [collapsedDates, setCollapsedDates] = useState<Record<string, boolean>>({});
@@ -374,6 +377,15 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
     const amt = Number(collectAmount);
     if (!amt || amt <= 0) return;
 
+    const targetBill = collectBillId
+      ? selectedCustomer.unpaidBills.find((ub) => ub.id === collectBillId)
+      : null;
+    const targetMaxDue = targetBill
+      ? Math.max(0, targetBill.totalAmount - (targetBill.paidAmount || 0))
+      : selectedCustomer.totalPending;
+    const shortfall =
+      targetMaxDue > amt ? Number((targetMaxDue - amt).toFixed(2)) : 0;
+
     onRecordPartPayment({
       billId: collectBillId || undefined,
       customerName: selectedCustomer.name,
@@ -381,11 +393,14 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
       amount: amt,
       paymentMethod: collectMethod,
       notes: collectNotes.trim() || undefined,
+      settleWithWaiver: collectSettleWithWaiver && shortfall > 0,
+      waiverDiscount: collectSettleWithWaiver && shortfall > 0 ? shortfall : 0,
     });
 
     setCollectAmount('');
     setCollectNotes('');
     setCollectBillId('');
+    setCollectSettleWithWaiver(false);
     setShowCollectPanel(false);
   };
 
@@ -775,123 +790,212 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
         )}
 
         {/* Inline Collect Payment Form inside Customer Profile */}
-        {showCollectPanel && selectedCustomer.totalPending > 0 && (
-          <form
-            onSubmit={handleCollectSubmit}
-            className="bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-400 dark:border-amber-700 rounded-2xl p-4 space-y-3 shadow-xs"
-          >
-            <div className="flex items-center justify-between">
-              <h4 className="font-black text-xs text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
-                <IndianRupee className="w-4 h-4 text-amber-600" />
-                <span>
-                  {lang === 'hi'
-                    ? `${selectedCustomer.name} से उधार पेमेंट जमा करें`
-                    : `Record Udhar Payment from ${selectedCustomer.name}`}
-                </span>
-              </h4>
-              <button
-                type="button"
-                onClick={() => setShowCollectPanel(false)}
-                className="text-amber-700 dark:text-amber-300"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+        {showCollectPanel && selectedCustomer.totalPending > 0 && (() => {
+          const targetBillForCollect = collectBillId
+            ? selectedCustomer.unpaidBills.find((ub) => ub.id === collectBillId)
+            : null;
+          const targetMaxDue = targetBillForCollect
+            ? Math.max(0, targetBillForCollect.totalAmount - (targetBillForCollect.paidAmount || 0))
+            : selectedCustomer.totalPending;
+          const parsedCollectAmt = Number(collectAmount) || 0;
+          const collectShortfall =
+            targetMaxDue > 0 && parsedCollectAmt > 0 && parsedCollectAmt < targetMaxDue
+              ? Number((targetMaxDue - parsedCollectAmt).toFixed(2))
+              : 0;
+          const round10Val = targetMaxDue > 10 ? Math.floor(targetMaxDue / 10) * 10 : 0;
+          const round10Diff =
+            targetMaxDue > 10 && targetMaxDue % 10 !== 0
+              ? Number((targetMaxDue - round10Val).toFixed(2))
+              : 0;
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300 block mb-1">
-                  {lang === 'hi' ? 'जमा राशि (₹) *' : 'Amount Received (₹) *'}
-                </label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  max={selectedCustomer.totalPending}
-                  value={collectAmount}
-                  onChange={(e) => setCollectAmount(e.target.value)}
-                  placeholder={`Max ₹${selectedCustomer.totalPending}`}
-                  className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl px-3 py-2 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
-                />
+          return (
+            <form
+              onSubmit={handleCollectSubmit}
+              className="bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-400 dark:border-amber-700 rounded-2xl p-4 space-y-3 shadow-xs"
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="font-black text-xs text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                  <IndianRupee className="w-4 h-4 text-amber-600" />
+                  <span>
+                    {lang === 'hi'
+                      ? `${selectedCustomer.name} से उधार पेमेंट जमा करें`
+                      : `Record Udhar Payment from ${selectedCustomer.name}`}
+                  </span>
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCollectPanel(false);
+                    setCollectSettleWithWaiver(false);
+                  }}
+                  className="text-amber-700 dark:text-amber-300"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div>
-                <label className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300 block mb-1">
-                  {lang === 'hi' ? 'पेमेंट का तरीका' : 'Payment Mode'}
-                </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCollectMethod('cash')}
-                    className={`py-2 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1 border ${
-                      collectMethod === 'cash'
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <Banknote className="w-3.5 h-3.5" />
-                    <span>Cash</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCollectMethod('upi')}
-                    className={`py-2 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1 border ${
-                      collectMethod === 'upi'
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                    }`}
-                  >
-                    <Smartphone className="w-3.5 h-3.5" />
-                    <span>UPI</span>
-                  </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300 block mb-1">
+                    {lang === 'hi'
+                      ? `जमा राशि (₹) * (बकाया: ₹${targetMaxDue})`
+                      : `Amount Received (₹) * (Due: ₹${targetMaxDue})`}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    max={targetMaxDue}
+                    value={collectAmount}
+                    onChange={(e) => setCollectAmount(e.target.value)}
+                    placeholder={`Max ₹${targetMaxDue}`}
+                    className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl px-3 py-2 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  />
+                  {round10Diff > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCollectAmount(String(round10Val));
+                        setCollectSettleWithWaiver(true);
+                      }}
+                      className="mt-1.5 w-full py-1 px-2 rounded-lg bg-teal-100 dark:bg-teal-950/70 border border-teal-300 dark:border-teal-700 text-teal-900 dark:text-teal-200 text-[10px] font-black text-left flex items-center justify-between"
+                    >
+                      <span>
+                        {lang === 'hi'
+                          ? `✨ छुट्टा सेटल: ₹${round10Val} लें (-₹${round10Diff} छूट)`
+                          : `✨ Chutta Settle: ₹${round10Val} (-₹${round10Diff} Waiver)`}
+                      </span>
+                      <span className="underline">{lang === 'hi' ? 'चुनें' : 'Apply'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300 block mb-1">
+                    {lang === 'hi' ? 'पेमेंट का तरीका' : 'Payment Mode'}
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCollectMethod('cash')}
+                      className={`py-2 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1 border ${
+                        collectMethod === 'cash'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <Banknote className="w-3.5 h-3.5" />
+                      <span>Cash</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCollectMethod('upi')}
+                      className={`py-2 rounded-xl font-extrabold text-xs flex items-center justify-center gap-1 border ${
+                        collectMethod === 'upi'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>UPI</span>
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {selectedCustomer.unpaidBills.length > 1 && (
-              <div>
-                <label className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300 block mb-1">
-                  {lang === 'hi' ? 'किस बिल में जमा करें?' : 'Allocate to Bill'}
-                </label>
-                <select
-                  value={collectBillId}
-                  onChange={(e) => setCollectBillId(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
-                >
-                  <option value="">
+              {selectedCustomer.unpaidBills.length > 1 && (
+                <div>
+                  <label className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300 block mb-1">
+                    {lang === 'hi' ? 'किस बिल में जमा करें?' : 'Allocate to Bill'}
+                  </label>
+                  <select
+                    value={collectBillId}
+                    onChange={(e) => {
+                      setCollectBillId(e.target.value);
+                      setCollectSettleWithWaiver(false);
+                    }}
+                    className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white"
+                  >
+                    <option value="">
+                      {lang === 'hi'
+                        ? 'पुराने बिलों से अपने-आप घटाएं (Auto FIFO)'
+                        : 'Auto-adjust oldest unpaid bills first (FIFO)'}
+                    </option>
+                    {selectedCustomer.unpaidBills.map((ub) => {
+                      const rem = Math.max(0, ub.totalAmount - (ub.paidAmount || 0));
+                      return (
+                        <option key={ub.id} value={ub.id}>
+                          #{ub.billNumber} — {lang === 'hi' ? 'बाकी' : 'Due'} ₹{rem.toLocaleString('en-IN')}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
+              {/* Smart Chutta / Waiver Toggle when amount < targetMaxDue */}
+              {collectShortfall > 0 && (
+                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 space-y-1.5">
+                  <div className="text-[10px] font-black text-teal-800 dark:text-teal-300">
                     {lang === 'hi'
-                      ? 'पुराने बिलों से अपने-आप घटाएं (Auto FIFO)'
-                      : 'Auto-adjust oldest unpaid bills first (FIFO)'}
-                  </option>
-                  {selectedCustomer.unpaidBills.map((ub) => {
-                    const rem = Math.max(0, ub.totalAmount - (ub.paidAmount || 0));
-                    return (
-                      <option key={ub.id} value={ub.id}>
-                        #{ub.billNumber} — {lang === 'hi' ? 'बाकी' : 'Due'} ₹{rem.toLocaleString('en-IN')}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-            )}
+                      ? `💡 बाकी ₹${collectShortfall} अंतर का क्या करना है?`
+                      : `💡 How to handle remaining ₹${collectShortfall}?`}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCollectSettleWithWaiver(true)}
+                      className={`p-2 rounded-xl border text-left text-[11px] font-black transition ${
+                        collectSettleWithWaiver
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {lang === 'hi'
+                        ? `✅ ₹${collectShortfall} छुट्टा/छूट देकर पूरा सेटल (बकाया ₹0)`
+                        : `✅ Waive ₹${collectShortfall} & Settle Full (Due ₹0)`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCollectSettleWithWaiver(false)}
+                      className={`p-2 rounded-xl border text-left text-[11px] font-black transition ${
+                        !collectSettleWithWaiver
+                          ? 'bg-amber-500 text-slate-950 border-amber-500'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {lang === 'hi'
+                        ? `⏳ किश्त जमा करें (₹${collectShortfall} उधार बकाया रखें)`
+                        : `⏳ Part Payment (Keep ₹${collectShortfall} Due)`}
+                    </button>
+                  </div>
+                </div>
+              )}
 
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={collectNotes}
-                onChange={(e) => setCollectNotes(e.target.value)}
-                placeholder={lang === 'hi' ? 'नोट्स (वैकल्पिक)' : 'Notes (optional)'}
-                className="flex-1 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white"
-              />
-              <button
-                type="submit"
-                className="py-2 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-xs active:scale-95 transition"
-              >
-                {lang === 'hi' ? 'जमा सेव करें' : 'Save Payment'}
-              </button>
-            </div>
-          </form>
-        )}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={collectNotes}
+                  onChange={(e) => setCollectNotes(e.target.value)}
+                  placeholder={lang === 'hi' ? 'नोट्स (वैकल्पिक)' : 'Notes (optional)'}
+                  className="flex-1 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  className="py-2 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-xs active:scale-95 transition"
+                >
+                  {collectShortfall > 0 && collectSettleWithWaiver
+                    ? lang === 'hi'
+                      ? `₹${parsedCollectAmt} जमा + ₹${collectShortfall} छूट सेटल`
+                      : `Save ₹${parsedCollectAmt} + Waive ₹${collectShortfall}`
+                    : lang === 'hi'
+                    ? 'जमा सेव करें'
+                    : 'Save Payment'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
 
         {/* Sub-Tabs: Unpaid Bills (बाकी बिल) | Paid Bills (चुकता बिल) | All Bills | Payments */}
         <div className="grid grid-cols-4 gap-1.5 bg-slate-100 dark:bg-slate-800/90 p-1.5 rounded-2xl border border-slate-200/80 dark:border-slate-700">
@@ -1162,17 +1266,37 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
 
                                 {!isFullyPaid && (
                                   <>
+                                    {pendingAmt > 10 && pendingAmt % 10 !== 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCollectBillId(bill.id);
+                                          setCollectAmount(String(Math.floor(pendingAmt / 10) * 10));
+                                          setCollectSettleWithWaiver(true);
+                                          setShowCollectPanel(true);
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-xl bg-teal-100 dark:bg-teal-950/80 hover:bg-teal-200 text-teal-900 dark:text-teal-200 border border-teal-300 dark:border-teal-700 font-extrabold text-[11px] flex items-center gap-1 active:scale-95 transition"
+                                      >
+                                        <span>
+                                          {lang === 'hi'
+                                            ? `✨ ₹${Math.floor(pendingAmt / 10) * 10} छुट्टा सेटल`
+                                            : `✨ ₹${Math.floor(pendingAmt / 10) * 10} Settle`}
+                                        </span>
+                                      </button>
+                                    )}
+
                                     <button
                                       type="button"
                                       onClick={() => {
                                         setCollectBillId(bill.id);
                                         setCollectAmount(String(pendingAmt));
+                                        setCollectSettleWithWaiver(false);
                                         setShowCollectPanel(true);
                                       }}
                                       className="px-2.5 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/80 hover:bg-amber-200 text-amber-900 dark:text-amber-300 font-extrabold text-[11px] flex items-center gap-1 active:scale-95 transition"
                                     >
                                       <IndianRupee className="w-3.5 h-3.5" />
-                                      <span>{lang === 'hi' ? 'आंशिक जमा' : 'Part Pay'}</span>
+                                      <span>{lang === 'hi' ? 'आंशिक / छूट सेटल' : 'Part / Waiver'}</span>
                                     </button>
 
                                     <button

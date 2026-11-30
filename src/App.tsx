@@ -1180,6 +1180,7 @@ export default function App() {
   };
 
   // Record Part Payment against an Udhar or Old Pad Udhar bill (or FIFO across customer's pending Udhar bills)
+  // Supports Smart Chutta / Waiver Settlement: records exact physical cash/UPI received while waiving the small difference as discount so due becomes ₹0!
   const handleRecordPartPayment = (payment: {
     billId?: string;
     customerName: string;
@@ -1187,6 +1188,8 @@ export default function App() {
     amount: number;
     paymentMethod: 'cash' | 'upi';
     notes?: string;
+    settleWithWaiver?: boolean;
+    waiverDiscount?: number;
   }) => {
     try {
       if (!payment.amount || payment.amount <= 0) {
@@ -1199,6 +1202,8 @@ export default function App() {
       }
 
       const nowIso = new Date().toISOString();
+      let totalWaivedAmount = 0;
+
       const paymentRecord: PaymentRecord = {
         id: generateUniqueId('pay'),
         billId: payment.billId,
@@ -1218,16 +1223,48 @@ export default function App() {
         updatedBills = updatedBills.map((b) => {
           if (b.id === payment.billId) {
             const currentPaid = b.paidAmount || 0;
+            const remainingBefore = Math.max(0, b.totalAmount - currentPaid);
             const newPaid = currentPaid + payment.amount;
-            const isFullyPaid = newPaid >= b.totalAmount;
+            const rawShortfall = Math.max(0, remainingBefore - payment.amount);
+            const appliedWaiver = payment.settleWithWaiver
+              ? payment.waiverDiscount !== undefined && payment.waiverDiscount > 0
+                ? payment.waiverDiscount
+                : rawShortfall
+              : 0;
+
+            totalWaivedAmount += appliedWaiver;
+
+            const nextTotalAmount =
+              appliedWaiver > 0
+                ? Math.max(newPaid, b.totalAmount - appliedWaiver)
+                : b.totalAmount;
+            const nextDiscount = (b.discount || 0) + appliedWaiver;
+            const isFullyPaid = Boolean(payment.settleWithWaiver) || newPaid >= nextTotalAmount;
+
+            const waiverNote =
+              appliedWaiver > 0
+                ? payment.notes
+                  ? `${payment.notes} (₹${appliedWaiver} छुट्टा/छूट सेटल)`
+                  : lang === 'hi'
+                  ? `₹${payment.amount} जमा + ₹${appliedWaiver} छुट्टा/छूट में पूर्ण सेटल`
+                  : `₹${payment.amount} Paid + ₹${appliedWaiver} Chutta Waiver (Full Settle)`
+                : payment.notes;
+
             return {
               ...b,
+              totalAmount: nextTotalAmount,
+              discount: nextDiscount,
               paidAmount: newPaid,
               isUdharPaid: isFullyPaid,
               updatedAt: nowIso,
               payments: [
                 ...(b.payments || []),
-                { ...paymentRecord, billNumber: b.billNumber, amount: payment.amount },
+                {
+                  ...paymentRecord,
+                  billNumber: b.billNumber,
+                  amount: payment.amount,
+                  notes: waiverNote,
+                },
               ],
             };
           }
@@ -1259,23 +1296,67 @@ export default function App() {
         }
 
         updatedBills = updatedBills.map((b) => {
-          if (customerPendingBills.some((cb) => cb.id === b.id) && unallocated > 0) {
+          if (customerPendingBills.some((cb) => cb.id === b.id)) {
             const currentPaid = b.paidAmount || 0;
             const remainingOnBill = Math.max(0, b.totalAmount - currentPaid);
-            const payToThis = Math.min(unallocated, remainingOnBill);
+            if (remainingOnBill <= 0) return b;
+
+            const payToThis = unallocated > 0 ? Math.min(unallocated, remainingOnBill) : 0;
             unallocated -= payToThis;
             const newPaid = currentPaid + payToThis;
-            const isFullyPaid = newPaid >= b.totalAmount;
-            return {
-              ...b,
-              paidAmount: newPaid,
-              isUdharPaid: isFullyPaid,
-              updatedAt: nowIso,
-              payments: [
-                ...(b.payments || []),
-                { ...paymentRecord, amount: payToThis, billNumber: b.billNumber, billId: b.id },
-              ],
-            };
+            const billShortfall = Math.max(0, remainingOnBill - payToThis);
+
+            if (payment.settleWithWaiver && billShortfall > 0) {
+              totalWaivedAmount += billShortfall;
+              const nextTotalAmount = Math.max(newPaid, b.totalAmount - billShortfall);
+              const nextDiscount = (b.discount || 0) + billShortfall;
+              const waiverNote = payment.notes
+                ? `${payment.notes} (₹${billShortfall} छुट्टा/छूट सेटल)`
+                : lang === 'hi'
+                ? `₹${payToThis} जमा + ₹${billShortfall} छुट्टा/छूट में पूर्ण सेटल`
+                : `₹${payToThis} Paid + ₹${billShortfall} Chutta Waiver (Full Settle)`;
+
+              return {
+                ...b,
+                totalAmount: nextTotalAmount,
+                discount: nextDiscount,
+                paidAmount: newPaid,
+                isUdharPaid: true,
+                updatedAt: nowIso,
+                payments:
+                  payToThis > 0
+                    ? [
+                        ...(b.payments || []),
+                        {
+                          ...paymentRecord,
+                          amount: payToThis,
+                          billNumber: b.billNumber,
+                          billId: b.id,
+                          notes: waiverNote,
+                        },
+                      ]
+                    : b.payments,
+              };
+            }
+
+            if (payToThis > 0) {
+              const isFullyPaid = newPaid >= b.totalAmount;
+              return {
+                ...b,
+                paidAmount: newPaid,
+                isUdharPaid: isFullyPaid,
+                updatedAt: nowIso,
+                payments: [
+                  ...(b.payments || []),
+                  {
+                    ...paymentRecord,
+                    amount: payToThis,
+                    billNumber: b.billNumber,
+                    billId: b.id,
+                  },
+                ],
+              };
+            }
           }
           return b;
         });
@@ -1291,11 +1372,25 @@ export default function App() {
         if (fresh) setLatestBill(fresh);
       }
 
-      showToast({
-        type: 'success',
-        title: lang === 'hi' ? 'पेमेंट / कलेक्शन जमा हो गया!' : 'Payment Recorded!',
-        message: `${payment.customerName} • +₹${payment.amount.toLocaleString('en-IN')} (${payment.paymentMethod.toUpperCase()})`,
-      });
+      if (totalWaivedAmount > 0) {
+        showToast({
+          type: 'success',
+          title:
+            lang === 'hi'
+              ? 'बिल पूरा सेटल हो गया! (छुट्टा/छूट लागू)'
+              : 'Bill Settled with Chutta Waiver!',
+          message:
+            lang === 'hi'
+              ? `${payment.customerName} • ₹${payment.amount.toLocaleString('en-IN')} जमा (${payment.paymentMethod.toUpperCase()}) + ₹${totalWaivedAmount.toLocaleString('en-IN')} छूट • बकाया ₹0`
+              : `${payment.customerName} • ₹${payment.amount.toLocaleString('en-IN')} paid (${payment.paymentMethod.toUpperCase()}) + ₹${totalWaivedAmount.toLocaleString('en-IN')} waived • Due ₹0`,
+        });
+      } else {
+        showToast({
+          type: 'success',
+          title: lang === 'hi' ? 'पेमेंट / कलेक्शन जमा हो गया!' : 'Payment Recorded!',
+          message: `${payment.customerName} • +₹${payment.amount.toLocaleString('en-IN')} (${payment.paymentMethod.toUpperCase()})`,
+        });
+      }
     } catch (err: any) {
       showToast({
         type: 'error',
