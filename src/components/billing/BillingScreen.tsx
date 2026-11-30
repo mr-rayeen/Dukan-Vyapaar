@@ -15,6 +15,7 @@ import { getStoredBillingPresets, saveStoredBillingPresets } from '../../utils/s
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import { CustomerNameAutocomplete } from '../common/CustomerNameAutocomplete';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
+import { UpiQrScannerCard } from './UpiQrScannerCard';
 import { generateUniqueId } from '../../utils/idGenerator';
 import { showToast } from '../common/ToastProvider';
 import confetti from 'canvas-confetti';
@@ -45,6 +46,7 @@ import {
   Check,
   RotateCcw,
   ZoomIn,
+  QrCode,
 } from 'lucide-react';
 
 interface BillingScreenProps {
@@ -60,6 +62,7 @@ interface BillingScreenProps {
 export const BillingScreen: React.FC<BillingScreenProps> = ({
   products,
   bills,
+  settings,
   lang,
   onSaveBill,
   onOpenSuccessModal,
@@ -83,6 +86,10 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
   // Product Image Showcase Viewer in Billing
   const [viewerProduct, setViewerProduct] = useState<Product | null>(null);
+
+  // UPI QR Code display states during Billing
+  const [showTopUpiQr, setShowTopUpiQr] = useState<boolean>(false);
+  const [showCartUpiQr, setShowCartUpiQr] = useState<boolean>(false);
 
   // Whole-Cart Scheme state (e.g. 20 ladi par 1 ladi free across entire cart!)
   const [isCartSchemeOpen, setIsCartSchemeOpen] = useState<boolean>(false);
@@ -1138,23 +1145,53 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsCartOpen(true)}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-800 dark:text-slate-100 transition active:scale-95 flex items-center gap-1.5 text-xs font-extrabold shrink-0"
-          >
-            <ShoppingCart className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>{lang === 'hi' ? 'कार्ट' : 'Cart'}</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-              {cart.length}
-            </span>
-            {totalCartBilledLadi > 0 && (
-              <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-                ({totalCartBilledLadi}L{cartSchemeFreeQty > 0 ? `+${cartSchemeFreeQty}` : ''})
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowTopUpiQr(!showTopUpiQr)}
+              className={`px-2.5 py-1.5 rounded-xl border transition active:scale-95 flex items-center gap-1 text-xs font-extrabold ${
+                showTopUpiQr
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
+              }`}
+              title={lang === 'hi' ? 'UPI QR स्कैन पेमेंट दिखाएं' : 'Show UPI QR Scanner'}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>UPI QR</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-800 dark:text-slate-100 transition active:scale-95 flex items-center gap-1.5 text-xs font-extrabold shrink-0"
+            >
+              <ShoppingCart className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{lang === 'hi' ? 'कार्ट' : 'Cart'}</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
+                {cart.length}
               </span>
-            )}
-          </button>
+              {totalCartBilledLadi > 0 && (
+                <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                  ({totalCartBilledLadi}L{cartSchemeFreeQty > 0 ? `+${cartSchemeFreeQty}` : ''})
+                </span>
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Instant UPI QR Display in Top Bar when toggled */}
+        {showTopUpiQr && (
+          <div className="pt-1">
+            <UpiQrScannerCard
+              settings={settings}
+              amount={grandTotal > 0 ? grandTotal : undefined}
+              billNumber={currentBillNumber}
+              lang={lang}
+              compact
+              onClose={() => setShowTopUpiQr(false)}
+            />
+          </div>
+        )}
 
         {/* Sleek 2-Mode Pill Toggle */}
         <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
@@ -2899,43 +2936,77 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <div className="grid grid-cols-3 gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setPaymentMethod('cash')}
-                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                    paymentMethod === 'cash'
-                                      ? 'bg-emerald-600 text-white'
-                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                  }`}
-                                >
-                                  <Banknote className="w-3.5 h-3.5" />
-                                  <span>{lang === 'hi' ? 'नकद' : 'Cash'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPaymentMethod('upi')}
-                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                    paymentMethod === 'upi'
-                                      ? 'bg-blue-600 text-white'
-                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                  }`}
-                                >
-                                  <Smartphone className="w-3.5 h-3.5" />
-                                  <span>UPI</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setPaymentMethod('udhar')}
-                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                    paymentMethod === 'udhar'
-                                      ? 'bg-amber-600 text-white'
-                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                  }`}
-                                >
-                                  <CreditCard className="w-3.5 h-3.5" />
-                                  <span>{lang === 'hi' ? 'उधार' : 'Udhar'}</span>
-                                </button>
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPaymentMethod('cash')}
+                                    className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                      paymentMethod === 'cash'
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    <Banknote className="w-3.5 h-3.5" />
+                                    <span>{lang === 'hi' ? 'नकद' : 'Cash'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPaymentMethod('upi');
+                                      setShowCartUpiQr(true);
+                                    }}
+                                    className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                      paymentMethod === 'upi'
+                                        ? 'bg-blue-600 text-white'
+                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    <Smartphone className="w-3.5 h-3.5" />
+                                    <span>UPI (QR)</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPaymentMethod('udhar')}
+                                    className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                      paymentMethod === 'udhar'
+                                        ? 'bg-amber-600 text-white'
+                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                    }`}
+                                  >
+                                    <CreditCard className="w-3.5 h-3.5" />
+                                    <span>{lang === 'hi' ? 'उधार' : 'Udhar'}</span>
+                                  </button>
+                                </div>
+
+                                {/* Direct Scan & Pay UPI QR Card during Billing inside Cart Drawer */}
+                                {paymentMethod === 'upi' || showCartUpiQr ? (
+                                  <UpiQrScannerCard
+                                    settings={settings}
+                                    amount={grandTotal}
+                                    billNumber={currentBillNumber}
+                                    lang={lang}
+                                    compact
+                                    onClose={
+                                      paymentMethod !== 'upi'
+                                        ? () => setShowCartUpiQr(false)
+                                        : undefined
+                                    }
+                                  />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowCartUpiQr(true)}
+                                    className="w-full py-1.5 px-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[11px] font-extrabold flex items-center justify-center gap-1.5 hover:bg-blue-100 transition"
+                                  >
+                                    <QrCode className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                                    <span>
+                                      {lang === 'hi'
+                                        ? 'UPI QR कोड दिखाएं (ग्राहक से स्कैन कराएं)'
+                                        : 'Show UPI QR Code (Customer Scan & Pay)'}
+                                    </span>
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>

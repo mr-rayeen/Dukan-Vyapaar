@@ -2,17 +2,16 @@ import React, { useState } from 'react';
 import { Bill, ShopSettings } from '../../types';
 import { generateBillPDF } from '../../utils/pdfGenerator';
 import { formatThermalReceiptText, printReceiptViaBrowser, shareViaWhatsApp } from '../../utils/printerService';
+import { UpiQrScannerCard } from './UpiQrScannerCard';
 import {
   CheckCircle,
   Share2,
   FileDown,
   Printer,
   X,
-  CreditCard,
-  Banknote,
-  Smartphone,
   Copy,
   Check,
+  QrCode,
 } from 'lucide-react';
 
 interface BillSuccessModalProps {
@@ -31,6 +30,7 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
   lang,
 }) => {
   const [showThermalPreview, setShowThermalPreview] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
   const [copied, setCopied] = useState(false);
 
   if (!isOpen || !bill) return null;
@@ -52,6 +52,7 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
   const remaining = Math.max(0, bill.totalAmount - paid);
   const isFullyPaid = !isUdhar || bill.isUdharPaid || remaining === 0;
   const isPartPaid = isUdhar && paid > 0 && remaining > 0;
+  const shouldShowQr = showQrScanner || bill.paymentMethod === 'upi';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
@@ -242,6 +243,31 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
             </div>
           </div>
 
+          {/* UPI QR Code Scanner Card inside Bill Success Modal */}
+          {shouldShowQr ? (
+            <UpiQrScannerCard
+              settings={settings}
+              amount={isUdhar && remaining > 0 ? remaining : bill.totalAmount}
+              billNumber={bill.billNumber}
+              lang={lang}
+              compact
+              onClose={bill.paymentMethod !== 'upi' ? () => setShowQrScanner(false) : undefined}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowQrScanner(true)}
+              className="w-full py-2.5 px-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition"
+            >
+              <QrCode className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>
+                {lang === 'hi'
+                  ? 'ग्राहक को UPI QR दिखाएं (Scan & Pay)'
+                  : 'Show UPI QR Code to Customer (Scan & Pay)'}
+              </span>
+            </button>
+          )}
+
           {/* Action Buttons */}
           <div className="space-y-2">
             {/* WhatsApp Share Button */}
@@ -254,14 +280,14 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
               <span>{lang === 'hi' ? 'व्हाट्सएप पर बिल भेजें (WhatsApp)' : 'Share via WhatsApp'}</span>
             </button>
 
-            {/* PDF Invoice Download */}
+            {/* PDF Invoice Download (with QR embedded) */}
             <button
               type="button"
               onClick={() => generateBillPDF(bill, settings)}
               className="w-full py-2.5 px-4 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-98 text-slate-800 dark:text-slate-100 rounded-xl font-bold text-xs shadow-2xs flex items-center justify-center gap-2 transition"
             >
               <FileDown className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              <span>{lang === 'hi' ? 'PDF इनवॉइस डाउनलोड करें' : 'Download PDF Invoice'}</span>
+              <span>{lang === 'hi' ? 'PDF इनवॉइस डाउनलोड करें (QR के साथ)' : 'Download PDF Invoice (with UPI QR)'}</span>
             </button>
 
             {/* Bluetooth Thermal Printer Button */}

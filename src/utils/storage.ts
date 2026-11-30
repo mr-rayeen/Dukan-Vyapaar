@@ -52,13 +52,18 @@ const DEMO_PURCHASE_IDS = new Set(['pur-demo-1', 'pur-demo-2']);
 
 const DEMO_EXPENSE_IDS = new Set(['exp-1', 'exp-2', 'exp-3', 'exp-4', 'exp-5', 'exp-6']);
 
+export const PROVIDED_UPI_QR_PATH =
+  '/assets/aistudio/Screenshot_2025-04-11-13-00-32-82_73b8f71215c375925abd18624296fb43_c06a02e0.jpg';
+
 export const DEFAULT_SETTINGS: ShopSettings = {
   shopName: 'Shree Krishna Traders & Store',
   tagline: 'Wholesale & Retail Groceries | थोक एवं फुटकर विक्रेता',
-  phone: '9876543210',
+  phone: '9044432619',
   address: 'Shop No. 14, Main Mandi Bazar, Kanpur',
   gstNumber: '09AAACH7409R1ZZ',
-  upiId: 'shreekrishnatraders@upi',
+  upiId: '9044432619@pz',
+  upiPayeeName: 'SALMAN (HDFC BANK LTD)',
+  customQrImage: PROVIDED_UPI_QR_PATH,
   currency: '₹',
 };
 
@@ -513,7 +518,25 @@ export const INITIAL_BILLS: Bill[] = [
 export function getStoredSettings(): ShopSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-    return raw ? JSON.parse(raw) : DEFAULT_SETTINGS;
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed: ShopSettings = JSON.parse(raw);
+    let modified = false;
+    if (!parsed.upiId || parsed.upiId === 'shreekrishnatraders@upi') {
+      parsed.upiId = '9044432619@pz';
+      modified = true;
+    }
+    if (!parsed.upiPayeeName) {
+      parsed.upiPayeeName = 'SALMAN (HDFC BANK LTD)';
+      modified = true;
+    }
+    if (!parsed.customQrImage) {
+      parsed.customQrImage = PROVIDED_UPI_QR_PATH;
+      modified = true;
+    }
+    if (modified) {
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(parsed));
+    }
+    return parsed;
   } catch {
     return DEFAULT_SETTINGS;
   }

@@ -34,6 +34,8 @@ import { ProfitAnalysisSection } from './ProfitAnalysisSection';
 import { PaymentModeDetailModal, BreakdownMode } from './PaymentModeDetailModal';
 import { StoreReportKhataDetailModal } from './StoreReportKhataDetailModal';
 import { TotalCollectionDetailModal } from './TotalCollectionDetailModal';
+import { SalesReportSection } from './SalesReportSection';
+import { InfoTooltipBubble } from '../common/InfoTooltipBubble';
 import { getLocalDateKey, formatDateGroupHeader } from '../../utils/dateUtils';
 import {
   Wallet,
@@ -46,6 +48,7 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  ShoppingBag,
 } from 'lucide-react';
 
 interface ReportsScreenProps {
@@ -53,7 +56,7 @@ interface ReportsScreenProps {
   products: Product[];
   settings: ShopSettings;
   expenses?: Expense[];
-  initialTab?: 'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections';
+  initialTab?: 'graphs' | 'sales' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections';
   onOpenExpenseModal?: () => void;
   onDeleteExpense?: (id: string) => void;
   onSettleUdhar: (billId: string) => void;
@@ -86,7 +89,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 }) => {
   // Default tab is 'daily' (Bills) as requested
   const [activeReportTab, setActiveReportTab] = useState<
-    'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
+    'graphs' | 'sales' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
   >(initialTab || 'daily');
 
   // Synchronize tab if navigated from outside (e.g. Dashboard Today's Collection click)
@@ -181,6 +184,67 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   // Total Expenses calculation
   const totalExpenseAmount = expenses.reduce((acc, e) => acc + e.amount, 0);
 
+  // This Month's Store Report Khata Summary (shown on the top Store Report Khata banner)
+  const thisMonthReport = useMemo(() => {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    const monthNameHi = now.toLocaleDateString('hi-IN', { month: 'long', year: 'numeric' });
+    const monthNameEn = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+
+    const isSameMonth = (isoStr?: string) => {
+      if (!isoStr) return false;
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return false;
+      return d.getFullYear() === curYear && d.getMonth() === curMonth;
+    };
+
+    const monthBills = bills.filter((b) => isSameMonth(b.createdAt));
+    const monthSales = monthBills.reduce((acc, b) => acc + b.totalAmount, 0);
+
+    const monthDirectCash = monthBills
+      .filter((b) => b.paymentMethod === 'cash')
+      .reduce((acc, b) => acc + b.totalAmount, 0);
+    const monthDirectUpi = monthBills
+      .filter((b) => b.paymentMethod === 'upi')
+      .reduce((acc, b) => acc + b.totalAmount, 0);
+
+    let monthUdharCash = 0;
+    let monthUdharUpi = 0;
+    bills.forEach((b) => {
+      if (b.payments && b.payments.length > 0) {
+        b.payments.forEach((p) => {
+          const pTime = p.createdAt || p.date || b.updatedAt || b.createdAt;
+          if (!isSameMonth(pTime)) return;
+          if (p.paymentMethod === 'upi') {
+            monthUdharUpi += p.amount;
+          } else {
+            monthUdharCash += p.amount;
+          }
+        });
+      } else if (b.paymentMethod === 'udhar' && b.isUdharPaid) {
+        const sTime = b.updatedAt || b.createdAt;
+        if (isSameMonth(sTime)) {
+          monthUdharCash += b.totalAmount;
+        }
+      }
+    });
+
+    const monthExpenses = expenses
+      .filter((e) => isSameMonth(e.date || e.createdAt))
+      .reduce((acc, e) => acc + e.amount, 0);
+
+    return {
+      monthNameHi,
+      monthNameEn,
+      billsCount: monthBills.length,
+      totalSales: monthSales,
+      cashSales: monthDirectCash + monthUdharCash,
+      upiSales: monthDirectUpi + monthUdharUpi,
+      expenseAmount: monthExpenses,
+    };
+  }, [bills, expenses]);
+
   // Udhar / Khata Bills
   const outstandingBills = useMemo(() => {
     let list = bills.filter((b) => b.paymentMethod === 'udhar' && !b.isUdharPaid);
@@ -238,101 +302,137 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
   return (
     <div className="space-y-3 pb-24">
-      {/* Top Banner (Interactive: Tap Store Reports & Khata to open full details popup) */}
-      <div
-        onClick={() => setIsStoreKhataDetailOpen(true)}
-        className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl p-4 text-white shadow-md cursor-pointer hover:ring-2 hover:ring-indigo-400/60 transition active:scale-[0.99]"
-      >
-        <div className="flex items-start justify-between">
-          <div>
-            <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
-              <span>
-                {lang === 'hi' ? 'दुकान हिसाब-किताब (Business Reports)' : 'Store Reports & Khata'}
-              </span>
-              <span className="px-1.5 py-0.2 rounded bg-white/15 text-[9px] text-indigo-200 font-extrabold">
-                {lang === 'hi' ? 'विवरण देखें ↗' : 'Tap for Details ↗'}
-              </span>
-            </span>
-            <h2 className="text-xl font-black mt-0.5 tracking-tight">
-              ₹{totalSales.toLocaleString('en-IN')}
-            </h2>
-            <div className="text-xs text-slate-300 mt-0.5 flex flex-wrap gap-1.5 items-center">
-              <span>{bills.length} Bills</span>
-              <span>•</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedBreakdownMode('cash');
-                }}
-                className="text-emerald-400 hover:underline font-semibold cursor-pointer"
+      {isStoreKhataDetailOpen ? (
+        /* FULL-PAGE STORE REPORT KHATA VIEW (No Popup — Opens as Full Page on Click!) */
+        <StoreReportKhataDetailModal
+          isOpen={isStoreKhataDetailOpen}
+          isFullPage={true}
+          initialScope="this_month"
+          onClose={() => setIsStoreKhataDetailOpen(false)}
+          bills={bills}
+          expenses={expenses}
+          lang={lang}
+          onViewBill={onViewBill}
+          onOpenCustomerLedger={(name, phone) => {
+            setSelectedLedgerCustomer({ name, phone });
+          }}
+          onOpenBreakdownMode={(mode) => {
+            setSelectedBreakdownMode(mode);
+          }}
+        />
+      ) : (
+        <>
+          {/* Top Banner: Store Report Khata (Shows THIS MONTH'S Report & opens Full Page on click) */}
+          <div
+            onClick={() => setIsStoreKhataDetailOpen(true)}
+            className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl p-4 text-white shadow-md cursor-pointer hover:ring-2 hover:ring-indigo-400/60 transition active:scale-[0.99]"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wide">
+                    {lang === 'hi'
+                      ? `इस महीने का दुकान खाता (${thisMonthReport.monthNameHi})`
+                      : `Store Khata Report — This Month (${thisMonthReport.monthNameEn})`}
+                  </span>
+                  <InfoTooltipBubble
+                    titleHi="इस महीने का दुकान खाता (This Month's Store Khata)"
+                    titleEn="Store Khata Report (This Month)"
+                    descHi="यह चालू महीने की कुल बिलिंग, नकद व UPI वसूली और इस महीने के खर्च दिखाता है। इस कार्ड पर टैप करने पर पूरे पेज में महीने का विस्तृत हिसाब खुल जाएगा।"
+                    descEn="Displays current month's billed sales, Cash/UPI collections, and monthly expenses. Tap anywhere on this card to open the full-page detailed Khata report."
+                    lang={lang}
+                    variant="light"
+                    align="left"
+                  />
+                  <span className="px-1.5 py-0.2 rounded bg-white/15 text-[9px] text-indigo-200 font-extrabold">
+                    {lang === 'hi' ? 'फुल पेज खोलें ↗' : 'Open Full Page ↗'}
+                  </span>
+                </div>
+                <h2 className="text-xl font-black mt-0.5 tracking-tight">
+                  ₹{thisMonthReport.totalSales.toLocaleString('en-IN')}
+                </h2>
+                <div className="text-xs text-slate-300 mt-0.5 flex flex-wrap gap-1.5 items-center">
+                  <span>
+                    {thisMonthReport.billsCount} {lang === 'hi' ? 'बिल (इस माह)' : 'Bills (This Month)'}
+                  </span>
+                  <span>•</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedBreakdownMode('cash');
+                    }}
+                    className="text-emerald-400 hover:underline font-semibold cursor-pointer"
+                  >
+                    Cash: ₹{thisMonthReport.cashSales.toLocaleString('en-IN')}
+                  </button>
+                  <span>•</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedBreakdownMode('upi');
+                    }}
+                    className="text-blue-400 hover:underline font-semibold cursor-pointer"
+                  >
+                    UPI: ₹{thisMonthReport.upiSales.toLocaleString('en-IN')}
+                  </button>
+                  <span>•</span>
+                  <span className="text-rose-400 font-bold">
+                    Exp: ₹{thisMonthReport.expenseAmount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className="flex items-center gap-1.5 shrink-0"
+                onClick={(e) => e.stopPropagation()}
               >
-                Cash: ₹{cashSales.toLocaleString('en-IN')}
-              </button>
-              <span>•</span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedBreakdownMode('upi');
-                }}
-                className="text-blue-400 hover:underline font-semibold cursor-pointer"
-              >
-                UPI: ₹{upiSales.toLocaleString('en-IN')}
-              </button>
-              <span>•</span>
-              <span className="text-rose-400 font-bold">Exp: ₹{totalExpenseAmount.toLocaleString('en-IN')}</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveReportTab('sales')}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 transition active:scale-95 shadow-xs ${
+                    activeReportTab === 'sales'
+                      ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400'
+                      : 'bg-white/15 hover:bg-white/25 text-white'
+                  }`}
+                  title="Sales & Item Breakdown"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'बिक्री' : 'Sales'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveReportTab('profit')}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 transition active:scale-95 shadow-xs ${
+                    activeReportTab === 'profit'
+                      ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400'
+                      : 'bg-white/15 hover:bg-white/25 text-white'
+                  }`}
+                  title="Profit Analysis"
+                >
+                  <TrendingUp className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'मुनाफ़ा' : 'Profit'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div
-            className="flex items-center gap-1.5 shrink-0"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setActiveReportTab('profit')}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 transition active:scale-95 shadow-xs ${
-                activeReportTab === 'profit'
-                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400'
-                  : 'bg-white/15 hover:bg-white/25 text-white'
-              }`}
-              title="Profit Analysis"
-            >
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>{lang === 'hi' ? 'मुनाफ़ा' : 'Profit'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveReportTab('graphs')}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 transition active:scale-95 shadow-xs ${
-                activeReportTab === 'graphs'
-                  ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400'
-                  : 'bg-white/15 hover:bg-white/25 text-white'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>{lang === 'hi' ? 'ग्राफ़' : 'Graphs'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* Report Type Selector Tabs - Horizontally Scrollable with larger tap targets */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth p-1.5 bg-slate-100 dark:bg-slate-800/90 rounded-2xl">
-        {/* 1. Graphs */}
+        {/* 1. Sales (Daily / Weekly / Monthly / All-Time & Item Sales) */}
         <button
           type="button"
-          onClick={() => setActiveReportTab('graphs')}
+          onClick={() => setActiveReportTab('sales')}
           className={`px-3.5 py-2.5 rounded-xl font-bold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 active:scale-95 transition ${
-            activeReportTab === 'graphs'
+            activeReportTab === 'sales'
               ? 'bg-emerald-600 text-white shadow-xs font-black'
               : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-700/50'
           }`}
         >
-          <BarChart3 className="w-3.5 h-3.5" />
-          <span>{lang === 'hi' ? 'ग्राफ़' : 'Graphs'}</span>
+          <ShoppingBag className="w-3.5 h-3.5" />
+          <span>{lang === 'hi' ? 'बिक्री (Sales)' : 'Sales'}</span>
         </button>
 
         {/* 2. Bills */}
@@ -347,6 +447,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         >
           <FileText className="w-3.5 h-3.5" />
           <span>{lang === 'hi' ? 'बिल' : 'Bills'}</span>
+        </button>
+
+        {/* 3. Graphs */}
+        <button
+          type="button"
+          onClick={() => setActiveReportTab('graphs')}
+          className={`px-3.5 py-2.5 rounded-xl font-bold text-xs whitespace-nowrap shrink-0 flex items-center gap-1.5 active:scale-95 transition ${
+            activeReportTab === 'graphs'
+              ? 'bg-emerald-600 text-white shadow-xs font-black'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-700/50'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5" />
+          <span>{lang === 'hi' ? 'ग्राफ़' : 'Graphs'}</span>
         </button>
 
         {/* 3. Expenses */}
@@ -743,6 +857,16 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           settings={settings}
           onOpenExpenseModal={onOpenExpenseModal}
           lang={lang}
+        />
+      )}
+
+      {/* DEDICATED SALES TAB (Daily / Weekly / Monthly / All-Time Sales + Date-grouped Item Sales + Info Bubbles) */}
+      {activeReportTab === 'sales' && (
+        <SalesReportSection
+          bills={bills}
+          products={products}
+          lang={lang}
+          onViewBill={onViewBill}
         />
       )}
 
@@ -1356,18 +1480,40 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* 2. UDHAR KHATA REPORT (Date-grouped & Collapsible) */}
       {activeReportTab === 'udhar' && (
         <div className="space-y-3">
-          {/* Outstanding Banner */}
+          {/* Outstanding Banner with (i) Info Mini Bubbles */}
           <div className="bg-amber-500 text-slate-950 rounded-xl p-3.5 flex items-center justify-between shadow-xs">
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wide">
-                Total Pending Udhar (कुल बकाया)
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-black uppercase tracking-wide">
+                  Total Pending Udhar (कुल बकाया)
+                </span>
+                <InfoTooltipBubble
+                  titleHi="कुल बकाया उधार (Total Pending Udhar)"
+                  titleEn="Total Pending Udhar Balance"
+                  descHi="सभी ग्राहकों पर बकाया कुल उधार रकम (नए उधार बिल + पुराने पैड उधार बिल), जिसमें से जमा की गई किश्तें (Part Payments) घटा दी गई हैं।"
+                  descEn="Total unpaid credit balance remaining across all customers (both App Udhar bills and Old Pad bills) after subtracting partial payments."
+                  lang={lang}
+                  align="left"
+                />
+              </div>
               <div className="text-2xl font-black mt-0.5">
                 ₹{udharTotal.toLocaleString('en-IN')}
               </div>
             </div>
-            <div className="text-right text-xs font-bold text-amber-950">
-              {outstandingBills.length} {lang === 'hi' ? 'बिल बकाया' : 'Bills Unpaid'}
+            <div className="text-right">
+              <div className="flex items-center justify-end gap-1 text-xs font-bold text-amber-950">
+                <span>
+                  {outstandingBills.length} {lang === 'hi' ? 'बिल बकाया' : 'Bills Unpaid'}
+                </span>
+                <InfoTooltipBubble
+                  titleHi="बकाया उधार बिल (Bills Unpaid)"
+                  titleEn="Unpaid Udhar Bills Count"
+                  descHi="उन उधार बिलों की संख्या जिनका पूरा भुगतान अभी बाकी है। नीचे किसी भी बिल पर 'किश्त' या 'चुकता' दबाकर पेमेंट जमा करें।"
+                  descEn="Number of credit bills that still have an unpaid balance. Tap 'Part Pay' or 'Settle' on any bill below to record payment."
+                  lang={lang}
+                  align="right"
+                />
+              </div>
             </div>
           </div>
 
@@ -1734,16 +1880,25 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="text-[10px] font-bold text-teal-200 uppercase tracking-wide flex items-center gap-1.5 flex-wrap">
+                <div className="text-[10px] font-bold text-teal-200 uppercase tracking-wide flex items-center gap-1.5 flex-wrap">
                   <span>
                     {lang === 'hi'
                       ? 'कुल प्राप्त पेमेंट (नकद/UPI बिल + उधार वसूली)'
                       : 'Total Received Payments (Cash/UPI Bills + Udhar)'}
                   </span>
+                  <InfoTooltipBubble
+                    titleHi="कुल प्राप्त पेमेंट (Total Received Payments)"
+                    titleEn="Total Received Payments"
+                    descHi="आपकी दुकान में आया कुल पैसा = सीधे नकद/UPI बिलों की पेमेंट + ग्राहकों के उधार खाते से वसूल हुई रकम। इस कार्ड पर टैप करके हर दिन का खर्च काटकर शुद्ध हिसाब देखें।"
+                    descEn="Total money received in your shop = Direct Cash/UPI sale bills + Udhar credit recoveries. Tap this card to view day-wise net collection after deducting daily expenses."
+                    lang={lang}
+                    variant="light"
+                    align="left"
+                  />
                   <span className="px-1.5 py-0.2 rounded bg-white/15 text-[9px] text-amber-200 font-extrabold">
                     {lang === 'hi' ? 'दिन-वार खर्च काटकर देखें ↗' : 'Day-wise Net Details ↗'}
                   </span>
-                </span>
+                </div>
                 <div className="text-2xl font-black mt-0.5 tracking-tight text-white">
                   ₹{totalAllCollections.toLocaleString('en-IN')}
                 </div>
@@ -1778,30 +1933,63 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               </button>
             </div>
 
-            {/* Quick Stats Grid */}
+            {/* Quick Stats Grid with (i) Info Mini Bubbles */}
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-teal-600/50 text-[11px]">
               <div className="bg-black/20 p-2 rounded-xl">
-                <span className="text-[10px] text-teal-200 block font-bold">
-                  {lang === 'hi' ? 'सीधी बिल पेमेंट' : 'Direct Cash/UPI'}
-                </span>
-                <span className="font-black text-sm text-emerald-300">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-teal-200 font-bold truncate">
+                    {lang === 'hi' ? 'सीधी बिल पेमेंट' : 'Direct Cash/UPI'}
+                  </span>
+                  <InfoTooltipBubble
+                    titleHi="सीधी बिल पेमेंट (Direct Cash/UPI Bills)"
+                    titleEn="Direct Cash & UPI Sale Bills"
+                    descHi="बिल बनाते समय तुरंत नकद (Cash) या ऑनलाइन (UPI) में मिली पेमेंट।"
+                    descEn="Payments received immediately at the time of billing via Cash or UPI."
+                    lang={lang}
+                    variant="light"
+                    align="left"
+                  />
+                </div>
+                <span className="font-black text-sm text-emerald-300 block mt-0.5">
                   ₹{directBillsPaidTotal.toLocaleString('en-IN')}
                 </span>
               </div>
 
               <div className="bg-orange-950/60 border-2 border-orange-400/80 p-2 rounded-xl">
-                <span className="text-[10px] text-orange-200 block font-bold">
-                  {lang === 'hi' ? 'उधार वसूली (Jama)' : 'Udhar Recovery'}
-                </span>
-                <span className="font-black text-sm text-orange-300">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-orange-200 font-bold truncate">
+                    {lang === 'hi' ? 'उधार वसूली (Jama)' : 'Udhar Recovery'}
+                  </span>
+                  <InfoTooltipBubble
+                    titleHi="उधार वसूली (Udhar Recovery / Jama)"
+                    titleEn="Udhar Credit Recovery"
+                    descHi="ग्राहकों के बकाया उधार बिलों या पुराने पैड बिलों में से बाद में वसूल की गई कुल रकम (नारंगी बॉर्डर से हाइलाइट)।"
+                    descEn="Money collected from customers against their pending Udhar or Old Pad credit bills."
+                    lang={lang}
+                    variant="light"
+                    align="center"
+                  />
+                </div>
+                <span className="font-black text-sm text-orange-300 block mt-0.5">
                   ₹{udharRecoveredTotal.toLocaleString('en-IN')}
                 </span>
               </div>
 
               <div className="bg-black/20 p-2 rounded-xl">
-                <span className="text-[10px] text-teal-200 block font-bold">
-                  {lang === 'hi' ? 'नकद / UPI कुल' : 'Total Cash / UPI'}
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-teal-200 font-bold truncate">
+                    {lang === 'hi' ? 'नकद / UPI कुल' : 'Total Cash / UPI'}
+                  </span>
+                  <InfoTooltipBubble
+                    titleHi="नकद व UPI कुल वसूली (Cash vs UPI Split)"
+                    titleEn="Total Cash vs Total UPI"
+                    descHi="कुल प्राप्त पेमेंट में से कितना पैसा नकद (गल्ले में) आया और कितना पैसा UPI (बैंक खाते में) आया।"
+                    descEn="Breakdown of total collected money between physical Cash and online UPI bank transfers."
+                    lang={lang}
+                    variant="light"
+                    align="right"
+                  />
+                </div>
                 <span className="font-black text-xs text-white block mt-0.5">
                   ₹{cashSales.toLocaleString('en-IN')} / ₹{upiSales.toLocaleString('en-IN')}
                 </span>
@@ -2689,6 +2877,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       )}
         </motion.div>
       </AnimatePresence>
+        </>
+      )}
 
       {/* CUSTOMER LEDGER MODAL */}
       {selectedLedgerCustomer && (
@@ -2751,26 +2941,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             });
           }}
           onSwitchReportTab={(tab) => {
+            setIsStoreKhataDetailOpen(false);
             setActiveReportTab(tab);
           }}
         />
       )}
-
-      {/* STORE REPORTS & KHATA FULL DETAILS POP-UP MODAL */}
-      <StoreReportKhataDetailModal
-        isOpen={isStoreKhataDetailOpen}
-        onClose={() => setIsStoreKhataDetailOpen(false)}
-        bills={bills}
-        expenses={expenses}
-        lang={lang}
-        onViewBill={onViewBill}
-        onOpenCustomerLedger={(name, phone) => {
-          setSelectedLedgerCustomer({ name, phone });
-        }}
-        onOpenBreakdownMode={(mode) => {
-          setSelectedBreakdownMode(mode);
-        }}
-      />
 
       {/* TOTAL RECEIVED PAYMENTS & DAY-WISE NET AFTER EXPENSE POP-UP MODAL */}
       <TotalCollectionDetailModal

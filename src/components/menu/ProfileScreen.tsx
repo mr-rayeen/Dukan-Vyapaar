@@ -11,7 +11,9 @@ import {
   AppBackupPayload,
   createBackupPayload,
   parseAndValidateBackupJson,
+  PROVIDED_UPI_QR_PATH,
 } from '../../utils/storage';
+import { UpiQrScannerCard } from '../billing/UpiQrScannerCard';
 import { showToast } from '../common/ToastProvider';
 import {
   ArrowLeft,
@@ -30,6 +32,7 @@ import {
   FileText,
   CreditCard,
   Sparkles,
+  QrCode,
 } from 'lucide-react';
 
 interface ProfileScreenProps {
@@ -67,10 +70,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   } | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const qrInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setFormData({ ...settings });
   }, [settings]);
+
+  const handleQrImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = String(ev.target?.result || '');
+      if (dataUrl) {
+        setFormData((prev) => ({ ...prev, customQrImage: dataUrl }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -384,13 +402,74 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <CreditCard className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  placeholder="e.g. mobile@upi"
+                  placeholder="9044432619@pz"
                   value={formData.upiId || ''}
                   onChange={(e) => setFormData({ ...formData, upiId: e.target.value })}
                   className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
+          </div>
+
+          {/* UPI Payee Name & Custom QR Image Configuration */}
+          <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <QrCode className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                <span className="font-black text-slate-900 dark:text-white">
+                  {lang === 'hi'
+                    ? 'कस्टम UPI QR कोड (बिलिंग व PDF के लिए)'
+                    : 'Custom UPI QR Code (For Billing & PDF)'}
+                </span>
+              </div>
+              <input
+                ref={qrInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleQrImageUpload}
+                className="hidden"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => qrInputRef.current?.click()}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-200 dark:border-blue-700 text-[10px] font-extrabold text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition"
+                >
+                  {lang === 'hi' ? 'नया QR चुनें' : 'Upload QR'}
+                </button>
+                {formData.customQrImage !== PROVIDED_UPI_QR_PATH && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFormData({
+                        ...formData,
+                        upiId: '9044432619@pz',
+                        upiPayeeName: 'SALMAN (HDFC BANK LTD)',
+                        customQrImage: PROVIDED_UPI_QR_PATH,
+                      })
+                    }
+                    className="px-2 py-1 rounded-lg bg-blue-600 text-white text-[10px] font-bold"
+                  >
+                    {lang === 'hi' ? 'डिफ़ॉल्ट HDFC QR' : 'Default HDFC QR'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-slate-700 dark:text-slate-300 font-bold text-[11px] block mb-1">
+                {lang === 'hi' ? 'UPI खाता नाम / बैंक (Payee Name)' : 'UPI Payee Name / Bank'}
+              </label>
+              <input
+                type="text"
+                value={formData.upiPayeeName || 'SALMAN (HDFC BANK LTD)'}
+                onChange={(e) => setFormData({ ...formData, upiPayeeName: e.target.value })}
+                placeholder="SALMAN (HDFC BANK LTD)"
+                className="w-full bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <UpiQrScannerCard settings={formData} lang={lang} compact />
           </div>
         </div>
 

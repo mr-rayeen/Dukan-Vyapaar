@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import { Bill, ShopSettings } from '../types';
+import { getCleanQrDataUrl } from './upiQrUtils';
 
 /**
  * GST State Code Map for standard Indian states
@@ -83,7 +84,8 @@ function renderInvoiceBlock(
   settings: ShopSettings,
   copyLabel: string, // e.g. 'ORIGINAL / STORE COPY' or 'DUPLICATE / CUSTOMER COPY'
   startY: number,
-  isHalfPage: boolean
+  isHalfPage: boolean,
+  qrDataUrl?: string | null
 ): number {
   const leftX = 14;
   const rightX = 196;
@@ -294,8 +296,8 @@ function renderInvoiceBlock(
   doc.line(leftX, y, rightX, y);
   y += isHalfPage ? 3.5 : 4.5;
 
-  // 7. Summary & Totals
-  // Left: Total items & Quantity breakdown
+  // 7. Summary & Totals + Custom UPI QR Block on Left
+  const summaryStartY = y;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(isHalfPage ? 6.5 : 7.5);
   doc.setTextColor(71, 85, 105);
@@ -307,6 +309,54 @@ function renderInvoiceBlock(
     qtyString = `${totalBoxes} Box (${totalQtySummaryLadi} Ladi${schemeNote})`;
   }
   doc.text(`Total Items: ${bill.items.length}  |  Total Qty: ${qtyString}`, leftX, y);
+
+  // Draw UPI QR Code Box on Left (below Total Items line)
+  let qrBottomY = summaryStartY + (isHalfPage ? 4 : 5);
+  if (qrDataUrl) {
+    try {
+      const qrSize = isHalfPage ? 18.5 : 26;
+      const qrY = summaryStartY + (isHalfPage ? 1.8 : 2.8);
+
+      // Subtle border around QR & UPI Details box
+      const boxWidth = isHalfPage ? 74 : 86;
+      const boxHeight = qrSize + (isHalfPage ? 2.4 : 3.4);
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(leftX, qrY - 1, boxWidth, boxHeight, 1.5, 1.5);
+
+      doc.addImage(qrDataUrl, 'PNG', leftX + 1.2, qrY, qrSize, qrSize);
+
+      const qrTextX = leftX + qrSize + 3;
+      let qrTextY = qrY + (isHalfPage ? 3.8 : 5.2);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(isHalfPage ? 6.5 : 8);
+      doc.setTextColor(4, 120, 87); // Emerald 700
+      doc.text('SCAN & PAY VIA UPI', qrTextX, qrTextY);
+
+      qrTextY += isHalfPage ? 3.4 : 4.5;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(isHalfPage ? 6 : 7.2);
+      doc.setTextColor(30, 41, 59); // Slate 800
+      doc.text(settings.upiPayeeName || 'SALMAN (HDFC BANK LTD)', qrTextX, qrTextY);
+
+      qrTextY += isHalfPage ? 3.2 : 4.2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(isHalfPage ? 5.8 : 7);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`UPI ID: ${settings.upiId || '9044432619@pz'}`, qrTextX, qrTextY);
+
+      qrTextY += isHalfPage ? 3.2 : 4.2;
+      const payableAmt = isUdhar ? remaining : bill.totalAmount;
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Payable: Rs. ${payableAmt.toFixed(2)}`, qrTextX, qrTextY);
+
+      qrBottomY = qrY + boxHeight;
+    } catch {
+      // Fallback if image embedding fails
+    }
+  }
 
   // Right: Subtotal & Grand Total
   doc.setFontSize(isHalfPage ? 7.5 : 8.5);
@@ -349,13 +399,16 @@ function renderInvoiceBlock(
     y += isHalfPage ? 3.2 : 4;
   }
 
+  // Ensure footer starts after both the right totals column and left QR block
+  y = Math.max(y, qrBottomY);
+
   // 8. Footer Notes (Centered)
-  y += isHalfPage ? 1 : 2;
+  y += isHalfPage ? 1.5 : 3;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(isHalfPage ? 6 : 7);
   doc.setTextColor(100, 116, 139); // Slate 500
   doc.text('Goods once sold will not be taken back or exchanged.', centerX, y, { align: 'center' });
-  y += isHalfPage ? 3 : 3.8;
+  y += isHalfPage ? 2.8 : 3.8;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isHalfPage ? 6.5 : 7.5);
@@ -364,7 +417,7 @@ function renderInvoiceBlock(
 
   // For full-page copies, add Authorized Signatory block at bottom right
   if (!isHalfPage) {
-    y += 12;
+    y += 10;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
@@ -403,13 +456,15 @@ function drawCutDivider(doc: jsPDF, y: number): void {
 /**
  * Main PDF Generation Entry Point (A4 Size)
  *
- * Mode 1: <= 7 items: Both 'ORIGINAL / STORE COPY' and 'DUPLICATE / CUSTOMER COPY'
- *         fit on a single A4 page with a middle cutting dashed line (matching user screenshot!).
+ * Mode 1: <= 6 items: Both 'ORIGINAL / STORE COPY' and 'DUPLICATE / CUSTOMER COPY'
+ *         fit on a single A4 page with a middle cutting dashed line + UPI QR code.
  *
- * Mode 2: > 7 items: Creates separate pages for 'ORIGINAL / STORE COPY' and
- *         'DUPLICATE / CUSTOMER COPY' so rows have plenty of breathing room.
+ * Mode 2: > 6 items: Creates separate pages for 'ORIGINAL / STORE COPY' and
+ *         'DUPLICATE / CUSTOMER COPY' so rows and QR code have plenty of breathing room.
  */
-export function generateBillPDF(bill: Bill, settings: ShopSettings): void {
+export async function generateBillPDF(bill: Bill, settings: ShopSettings): Promise<void> {
+  const qrDataUrl = await getCleanQrDataUrl(settings);
+
   const doc = new jsPDF({
     unit: 'mm',
     format: 'a4', // Standard A4 (210mm x 297mm)
@@ -417,8 +472,8 @@ export function generateBillPDF(bill: Bill, settings: ShopSettings): void {
   });
 
   const itemCount = bill.items.length;
-  // If items <= 7, fit both copies on single A4 page with middle cut line
-  const canFitBothOnSingleA4 = itemCount <= 7;
+  // If items <= 6, fit both copies + QR code on single A4 page with middle cut line
+  const canFitBothOnSingleA4 = itemCount <= 6;
 
   if (canFitBothOnSingleA4) {
     // -------------------------------------------------------------
@@ -429,8 +484,9 @@ export function generateBillPDF(bill: Bill, settings: ShopSettings): void {
       bill,
       settings,
       'ORIGINAL / STORE COPY',
-      10, // Top margin
-      true // Half page mode
+      9, // Top margin
+      true, // Half page mode
+      qrDataUrl
     );
 
     // -------------------------------------------------------------
@@ -447,8 +503,9 @@ export function generateBillPDF(bill: Bill, settings: ShopSettings): void {
       bill,
       settings,
       'DUPLICATE / CUSTOMER COPY',
-      midY + 4, // Starts at ~152.5mm
-      true // Half page mode
+      midY + 3.5, // Starts at ~152mm
+      true, // Half page mode
+      qrDataUrl
     );
   } else {
     // -------------------------------------------------------------
@@ -461,7 +518,8 @@ export function generateBillPDF(bill: Bill, settings: ShopSettings): void {
       settings,
       'ORIGINAL / STORE COPY',
       14,
-      false // Full page mode
+      false, // Full page mode
+      qrDataUrl
     );
 
     // Page 2: DUPLICATE / CUSTOMER COPY
@@ -472,7 +530,8 @@ export function generateBillPDF(bill: Bill, settings: ShopSettings): void {
       settings,
       'DUPLICATE / CUSTOMER COPY',
       14,
-      false // Full page mode
+      false, // Full page mode
+      qrDataUrl
     );
   }
 

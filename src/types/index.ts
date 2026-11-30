@@ -163,6 +163,8 @@ export interface ShopSettings {
   address: string;
   gstNumber?: string;
   upiId?: string;
+  upiPayeeName?: string;
+  customQrImage?: string;
   currency: string;
 }
 

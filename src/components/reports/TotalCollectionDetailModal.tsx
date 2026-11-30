@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Bill, Expense } from '../../types';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { InfoTooltipBubble } from '../common/InfoTooltipBubble';
 import {
   X,
   Calendar,
@@ -342,11 +343,22 @@ export const TotalCollectionDetailModal: React.FC<TotalCollectionDetailModalProp
         <div className="bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-900 p-4 text-white shrink-0 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-teal-200 block">
-                {lang === 'hi'
-                  ? 'कुल प्राप्त पेमेंट व रोज़ का खर्च काटकर हिसाब'
-                  : 'Total Received Payment & Day-wise Net After Expense'}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-teal-200">
+                  {lang === 'hi'
+                    ? 'कुल प्राप्त पेमेंट व रोज़ का खर्च काटकर हिसाब'
+                    : 'Total Received Payment & Day-wise Net After Expense'}
+                </span>
+                <InfoTooltipBubble
+                  titleHi="कुल प्राप्त पेमेंट (Total Received Payment)"
+                  titleEn="Total Received Payment Summary"
+                  descHi="सीधे नकद व UPI बिलों से आई रकम और उधार खातों से वसूल हुई रकम का कुल जोड़। नीचे हर दिन का खर्च काटकर शुद्ध बचत भी दिखती है।"
+                  descEn="Total money received across all direct Cash/UPI sale bills and Udhar recoveries, with daily shop expenses deducted."
+                  lang={lang}
+                  variant="light"
+                  align="left"
+                />
+              </div>
               <h3 className="text-2xl font-black tracking-tight mt-0.5">
                 ₹{summary.grossTotalReceived.toLocaleString('en-IN')}
               </h3>
@@ -375,9 +387,20 @@ export const TotalCollectionDetailModal: React.FC<TotalCollectionDetailModalProp
           {/* 3-Column Overall Calculation: Total Received - Total Expense = Net Bachat */}
           <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-center">
             <div className="bg-black/25 p-2 rounded-xl">
-              <span className="text-[9px] text-teal-200 font-bold uppercase block">
-                {lang === 'hi' ? 'कुल पेमेंट आई' : 'Total Received'}
-              </span>
+              <div className="flex items-center justify-center gap-1">
+                <span className="text-[9px] text-teal-200 font-bold uppercase">
+                  {lang === 'hi' ? 'कुल पेमेंट आई' : 'Total Received'}
+                </span>
+                <InfoTooltipBubble
+                  titleHi="कुल पेमेंट आई (Gross Received)"
+                  titleEn="Gross Money Received"
+                  descHi="ग्राहकों से नकद और UPI दोनों माध्यमों से मिली कुल रकम (खर्च घटाने से पहले)।"
+                  descEn="Total Cash and UPI received from customers before subtracting expenses."
+                  lang={lang}
+                  variant="light"
+                  align="left"
+                />
+              </div>
               <span className="text-xs font-black text-emerald-300">
                 +₹{summary.grossTotalReceived.toLocaleString('en-IN')}
               </span>
@@ -387,9 +410,20 @@ export const TotalCollectionDetailModal: React.FC<TotalCollectionDetailModalProp
             </div>
 
             <div className="bg-rose-950/60 border border-rose-400/40 p-2 rounded-xl">
-              <span className="text-[9px] text-rose-200 font-bold uppercase block">
-                {lang === 'hi' ? 'कुल दुकान खर्च' : 'Total Expense'}
-              </span>
+              <div className="flex items-center justify-center gap-1">
+                <span className="text-[9px] text-rose-200 font-bold uppercase">
+                  {lang === 'hi' ? 'कुल दुकान खर्च' : 'Total Expense'}
+                </span>
+                <InfoTooltipBubble
+                  titleHi="कुल दुकान खर्च (Total Shop Expenses)"
+                  titleEn="Total Shop Expenses"
+                  descHi="दुकान के रोज़ के खर्च (भाड़ा, चाय-पानी, बिजली आदि) जो कुल प्राप्त पेमेंट में से घटाए गए हैं।"
+                  descEn="All daily shop expenses deducted from your received payments."
+                  lang={lang}
+                  variant="light"
+                  align="center"
+                />
+              </div>
               <span className="text-xs font-black text-rose-300">
                 -₹{summary.totalExpenses.toLocaleString('en-IN')}
               </span>
@@ -399,9 +433,20 @@ export const TotalCollectionDetailModal: React.FC<TotalCollectionDetailModalProp
             </div>
 
             <div className="bg-emerald-500/25 border-2 border-emerald-300/70 p-2 rounded-xl">
-              <span className="text-[9px] text-emerald-100 font-black uppercase block">
-                {lang === 'hi' ? 'खर्च काटकर शुद्ध' : 'Net After Exp'}
-              </span>
+              <div className="flex items-center justify-center gap-1">
+                <span className="text-[9px] text-emerald-100 font-black uppercase">
+                  {lang === 'hi' ? 'खर्च काटकर शुद्ध' : 'Net After Exp'}
+                </span>
+                <InfoTooltipBubble
+                  titleHi="खर्च काटकर शुद्ध बचत (Net After Expense)"
+                  titleEn="Net Collection After Expenses"
+                  descHi="कुल प्राप्त पेमेंट में से दुकान का कुल खर्च घटाने के बाद आपके पास बची शुद्ध रकम।"
+                  descEn="Net cash & bank collection left after subtracting all shop expenses from total received payments."
+                  lang={lang}
+                  variant="light"
+                  align="right"
+                />
+              </div>
               <span className="text-xs font-black text-white">
                 ₹{summary.netTotalAfterExpenses.toLocaleString('en-IN')}
               </span>
@@ -468,6 +513,14 @@ export const TotalCollectionDetailModal: React.FC<TotalCollectionDetailModalProp
                   ? 'दिन अनुसार पेमेंट (रोज़ का खर्च काटकर)'
                   : 'Day-wise Payment (Minus Per-Day Expense)'}
               </span>
+              <InfoTooltipBubble
+                titleHi="दिन अनुसार पेमेंट (Day-wise Net Collection)"
+                titleEn="Day-wise Payment Minus Expense"
+                descHi="किस तारीख को कुल कितनी पेमेंट आई और उस दिन का दुकान खर्च काटकर कितना शुद्ध पैसा बचा — उसका प्रति-दिन का पूरा हिसाब।"
+                descEn="Per-day breakdown showing how much money came in on each date and the net balance left after cutting that day's expenses."
+                lang={lang}
+                align="left"
+              />
             </span>
             <span className="text-[10px] font-bold text-slate-400">
               {filteredDayGroups.length} {lang === 'hi' ? 'दिन' : 'Days'}
