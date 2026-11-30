@@ -35,7 +35,7 @@ interface DashboardScreenProps {
   lang: 'hi' | 'en';
   onNavigate: (
     tab: TabKey,
-    subTab?: 'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
+    subTab?: 'sales' | 'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
   ) => void;
   onOpenAddProduct: () => void;
   onViewBill: (bill: Bill) => void;
@@ -415,17 +415,17 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </span>
           </button>
 
-          {/* Graphs / Analytics */}
+          {/* Sales & Item Analytics */}
           <button
             type="button"
-            onClick={() => onNavigate('reports', 'graphs')}
+            onClick={() => onNavigate('reports', 'sales')}
             className="flex flex-col items-center justify-center p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-purple-300"
           >
             <div className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 flex items-center justify-center mb-1">
               <TrendingUp className="w-4 h-4" />
             </div>
             <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 truncate w-full">
-              {lang === 'hi' ? 'ग्राफ़' : 'Graphs'}
+              {lang === 'hi' ? 'बिक्री' : 'Sales'}
             </span>
           </button>
         </div>

@@ -13,6 +13,7 @@ export interface Product {
   salePriceCarton: number; // Selling price per full carton
   lowStockThresholdPieces: number; // Threshold in total pieces
   image?: string;
+  images?: string[];
   createdAt: string;
   updatedAt: string;
 }

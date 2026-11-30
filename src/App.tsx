@@ -42,8 +42,6 @@ import { ReportsScreen } from './components/reports/ReportsScreen';
 import { ProductFormModal } from './components/inventory/ProductFormModal';
 import { ProductDetailModal } from './components/inventory/ProductDetailModal';
 import { BillSuccessModal } from './components/billing/BillSuccessModal';
-import { PWAInstallModal } from './components/common/PWAInstallModal';
-import { SettingsModal } from './components/common/SettingsModal';
 import { ExpenseModal } from './components/expenses/ExpenseModal';
 import { MenuScreen } from './components/menu/MenuScreen';
 import { ProfileScreen } from './components/menu/ProfileScreen';
@@ -70,7 +68,7 @@ export default function App() {
     'menu' | 'profile' | 'ledger' | 'apk' | null
   >(null);
   const [initialReportSubTab, setInitialReportSubTab] = useState<
-    'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
+    'sales' | 'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
   >('daily');
   const [lang, setLang] = useState<'hi' | 'en'>(() => {
     const saved = localStorage.getItem('app_lang');
@@ -226,8 +224,6 @@ export default function App() {
   const [openDetailWithAddStock, setOpenDetailWithAddStock] = useState<boolean>(false);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const [latestBill, setLatestBill] = useState<Bill | null>(null);
-  const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
-  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
 
   const isOnline = useOnlineStatus();
@@ -661,18 +657,26 @@ export default function App() {
     }
   };
 
-  // Update Product Photo directly from Inventory Card, Detail Modal, or Image Lightbox
+  // Update Product Photo(s) directly from Inventory Card, Detail Modal, or Image Carousel Lightbox
   const handleUpdateProductImage = (
     targetProduct: Product,
-    newImageDataUrl: string | undefined
+    newImageOrImages: string | string[] | undefined
   ) => {
     try {
       const nowIso = new Date().toISOString();
+      const normalizedImages: string[] = Array.isArray(newImageOrImages)
+        ? newImageOrImages.filter(Boolean)
+        : newImageOrImages
+        ? [newImageOrImages]
+        : [];
+      const primaryImage = normalizedImages[0] || undefined;
+
       const updated = products.map((p) =>
         p.id === targetProduct.id
           ? {
               ...p,
-              image: newImageDataUrl,
+              image: primaryImage,
+              images: normalizedImages.length > 0 ? normalizedImages : undefined,
               updatedAt: nowIso,
             }
           : p
@@ -683,20 +687,22 @@ export default function App() {
       if (selectedProductForDetail && selectedProductForDetail.id === targetProduct.id) {
         setSelectedProductForDetail({
           ...selectedProductForDetail,
-          image: newImageDataUrl,
+          image: primaryImage,
+          images: normalizedImages.length > 0 ? normalizedImages : undefined,
           updatedAt: nowIso,
         });
       }
 
       showToast({
         type: 'success',
-        title: newImageDataUrl
-          ? lang === 'hi'
-            ? 'प्रोडक्ट फोटो सेव हो गई!'
-            : 'Product Photo Saved!'
-          : lang === 'hi'
-          ? 'प्रोडक्ट फोटो हटा दी गई'
-          : 'Product Photo Removed',
+        title:
+          normalizedImages.length > 0
+            ? lang === 'hi'
+              ? `प्रोडक्ट फोटो सेव हो गई! (${normalizedImages.length} फोटो)`
+              : `Product Photos Saved! (${normalizedImages.length})`
+            : lang === 'hi'
+            ? 'प्रोडक्ट फोटो हटा दी गई'
+            : 'Product Photo Removed',
         message: targetProduct.name,
       });
     } catch (err: any) {
@@ -1309,7 +1315,6 @@ export default function App() {
       setPurchases(getStoredPurchases());
       setSettings(getStoredSettings());
       setExpenses(getStoredExpenses());
-      setIsSettingsModalOpen(false);
       setSelectedProductForDetail(null);
       setOpenDetailWithAddStock(false);
       setIsProductFormOpen(false);
@@ -1358,7 +1363,6 @@ export default function App() {
         saveStoredMovements(backup.movements);
       }
 
-      setIsSettingsModalOpen(false);
       setSelectedProductForDetail(null);
       setOpenDetailWithAddStock(false);
       setIsProductFormOpen(false);
@@ -1733,39 +1737,7 @@ export default function App() {
           lang={lang}
         />
 
-        {/* 4. Install Mobile App (PWA / APK) Modal */}
-        <PWAInstallModal
-          isOpen={isInstallModalOpen}
-          onClose={() => setIsInstallModalOpen(false)}
-          lang={lang}
-        />
-
-        {/* 5. Shop Settings & Profile Modal */}
-        <SettingsModal
-          settings={settings}
-          products={products}
-          bills={bills}
-          purchases={purchases}
-          expenses={expenses}
-          movements={movements}
-          isOpen={isSettingsModalOpen}
-          onClose={() => setIsSettingsModalOpen(false)}
-          onSave={(newSettings) => {
-            setSettings(newSettings);
-            showToast({
-              type: 'success',
-              title: lang === 'hi' ? 'दुकान सेटिंग्स सेव हो गईं!' : 'Shop Settings Saved!',
-              message: newSettings.shopName,
-            });
-          }}
-          onRestoreBackup={handleRestoreBackup}
-          onResetDemoData={handleResetDemoData}
-          lang={lang}
-          isDarkMode={isDarkMode}
-          onToggleDarkMode={toggleDarkMode}
-        />
-
-        {/* 6. Daily Shop Expense Modal */}
+        {/* 4. Daily Shop Expense Modal */}
         <ExpenseModal
           isOpen={isExpenseModalOpen}
           onClose={() => setIsExpenseModalOpen(false)}

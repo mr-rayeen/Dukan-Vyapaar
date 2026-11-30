@@ -1,26 +1,31 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { Product, StockMovement } from '../../types';
-import { decomposePieces, formatStock, isLowStock } from '../../utils/stockLogic';
-import { compressProductImage } from '../../utils/imageUtils';
+import { decomposePieces, isLowStock } from '../../utils/stockLogic';
+import {
+  compressMultipleProductImages,
+  generateProductStudioImages,
+  getProductImages,
+} from '../../utils/imageUtils';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
 import {
   X,
-  Package,
   Lock,
   Edit2,
-  TrendingUp,
   AlertTriangle,
   History,
   PlusCircle,
   Trash2,
   Tag,
-  Barcode,
   Check,
   Search,
   Calendar,
   RotateCcw,
   Camera,
   ZoomIn,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface ProductDetailModalProps {
@@ -37,7 +42,10 @@ interface ProductDetailModalProps {
     newSalePricePiece?: number,
     newPurchaseRateCarton?: number
   ) => void;
-  onUpdateProductImage?: (product: Product, newImageDataUrl: string | undefined) => void;
+  onUpdateProductImage?: (
+    product: Product,
+    newImageOrImages: string | string[] | undefined
+  ) => void;
   onDelete: (productId: string) => void;
   lang: 'hi' | 'en';
   defaultOpenAddStock?: boolean;
@@ -57,8 +65,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 }) => {
   const [showAddStockForm, setShowAddStockForm] = useState(defaultOpenAddStock);
   const [isImageViewerOpen, setIsImageViewerOpen] = useState(false);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const [addBoxes, setAddBoxes] = useState<number>(1);
   const [addLadi, setAddLadi] = useState<number>(0);
   const [salePriceBox, setSalePriceBox] = useState<number>(0);
@@ -79,6 +89,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       setPurchaseRateBox(product.purchaseRateCarton || 0);
       setAddBoxes(1);
       setAddLadi(0);
+      setActiveSlideIndex(0);
       setShowAddStockForm(defaultOpenAddStock);
       setIsConfirmingDelete(false);
       setHistorySearch('');
@@ -126,6 +137,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
   if (!isOpen || !product) return null;
 
+  const productImages = getProductImages(product);
+  const safeSlide =
+    productImages.length > 0
+      ? Math.min(activeSlideIndex, productImages.length - 1)
+      : 0;
+  const currentCarouselImage = productImages[safeSlide];
+
   const { cartons: boxes, loosePieces: looseLadi } = decomposePieces(product.totalPieces, product.packSize);
   const lowStock = isLowStock(product.totalPieces, product.lowStockThresholdPieces);
   const costPerLadi = product.purchaseRateCarton / (product.packSize || 1);
@@ -155,113 +173,87 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     onClose();
   };
 
-  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !onUpdateProductImage) return;
+  const handlePhotoFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !onUpdateProductImage) return;
     try {
       setIsUploadingPhoto(true);
-      const dataUrl = await compressProductImage(file);
-      onUpdateProductImage(product, dataUrl);
+      const newUrls = await compressMultipleProductImages(files);
+      if (newUrls.length > 0) {
+        const merged = [...productImages, ...newUrls];
+        onUpdateProductImage(product, merged);
+        setActiveSlideIndex(productImages.length);
+      }
     } catch {
       // ignore error
     } finally {
       setIsUploadingPhoto(false);
-      if (photoInputRef.current) {
-        photoInputRef.current.value = '';
-      }
+      if (photoInputRef.current) photoInputRef.current.value = '';
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
+  };
+
+  const handleGenerateStudioPhotos = () => {
+    if (!onUpdateProductImage) return;
+    const generated = generateProductStudioImages({
+      name: product.name,
+      hindiName: product.hindiName,
+      category: product.category,
+      packSize: product.packSize,
+      salePriceCarton: product.salePriceCarton,
+      salePricePiece: product.salePricePiece,
+    });
+    if (generated.length > 0) {
+      const merged = [...productImages, ...generated];
+      onUpdateProductImage(product, merged);
+      setActiveSlideIndex(productImages.length);
+    }
+  };
+
+  const handleRemoveCurrentSlide = () => {
+    if (!onUpdateProductImage || productImages.length === 0) return;
+    const remaining = productImages.filter((_, idx) => idx !== safeSlide);
+    onUpdateProductImage(product, remaining.length > 0 ? remaining : undefined);
+    setActiveSlideIndex((prev) => Math.max(0, Math.min(prev, remaining.length - 1)));
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden text-slate-800 dark:text-slate-100 flex flex-col max-h-[92vh]">
-        {/* Header with Product Image Thumbnail */}
+        {/* Header */}
         <div className="bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-800 p-4 text-white flex items-start justify-between gap-3">
           <input
             ref={photoInputRef}
             type="file"
             accept="image/*"
-            onChange={handlePhotoFileChange}
+            multiple
+            onChange={handlePhotoFilesChange}
+            className="hidden"
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handlePhotoFilesChange}
             className="hidden"
           />
 
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            {product.image ? (
-              <div
-                onClick={() => setIsImageViewerOpen(true)}
-                className="w-14 h-14 rounded-xl overflow-hidden border-2 border-white/80 bg-white shrink-0 cursor-pointer relative group shadow-md"
-                title={lang === 'hi' ? 'ग्राहक को दिखाने के लिए फोटो बड़ी करें' : 'Tap to open full-screen image for customer'}
-              >
-                <img
-                  src={product.image}
-                  alt={product.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition"
-                />
-                <div className="absolute inset-0 bg-black/25 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
-                  <ZoomIn className="w-4 h-4 text-white" />
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={isUploadingPhoto}
-                onClick={() => photoInputRef.current?.click()}
-                className="w-14 h-14 rounded-xl border-2 border-dashed border-blue-300/70 bg-white/10 hover:bg-white/20 flex flex-col items-center justify-center text-blue-100 shrink-0 transition active:scale-95"
-                title={lang === 'hi' ? 'प्रोडक्ट की फोटो लगाएं' : 'Add Product Photo'}
-              >
-                <Camera className="w-4 h-4" />
-                <span className="text-[9px] font-extrabold mt-0.5">
-                  {isUploadingPhoto ? '...' : lang === 'hi' ? '+ फोटो' : '+ Photo'}
-                </span>
-              </button>
-            )}
-
-            <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
               <span className="text-[10px] font-bold text-blue-200 uppercase tracking-wide">
                 {product.category}
               </span>
-              <h3 className="text-base font-extrabold truncate mt-0.5">{product.name}</h3>
-              {product.hindiName && (
-                <p className="text-xs text-blue-100 mt-0.5 truncate">{product.hindiName}</p>
+              {productImages.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-black text-white">
+                  {productImages.length} {lang === 'hi' ? 'फोटो' : 'Photos'}
+                </span>
               )}
-              <div className="flex items-center gap-1.5 mt-1">
-                {product.image ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setIsImageViewerOpen(true)}
-                      className="px-2 py-0.5 rounded-md bg-white/20 hover:bg-white/30 text-[10px] font-extrabold text-white flex items-center gap-1 transition"
-                    >
-                      <ZoomIn className="w-3 h-3" />
-                      <span>{lang === 'hi' ? 'फोटो बड़ी करें' : 'View Photo'}</span>
-                    </button>
-                    {onUpdateProductImage && (
-                      <button
-                        type="button"
-                        onClick={() => photoInputRef.current?.click()}
-                        className="px-2 py-0.5 rounded-md bg-black/25 hover:bg-black/40 text-[10px] font-bold text-blue-100 flex items-center gap-1 transition"
-                      >
-                        <Camera className="w-3 h-3" />
-                        <span>{lang === 'hi' ? 'बदलें' : 'Change'}</span>
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  onUpdateProductImage && (
-                    <button
-                      type="button"
-                      onClick={() => photoInputRef.current?.click()}
-                      className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-[10px] font-bold text-blue-100 flex items-center gap-1 transition"
-                    >
-                      <Camera className="w-3 h-3" />
-                      <span>
-                        {lang === 'hi' ? 'ग्राहक के लिए फोटो लगाएं' : 'Set Product Image'}
-                      </span>
-                    </button>
-                  )
-                )}
-              </div>
             </div>
+            <h3 className="text-base font-extrabold truncate mt-0.5">{product.name}</h3>
+            {product.hindiName && (
+              <p className="text-xs text-blue-100 mt-0.5 truncate">{product.hindiName}</p>
+            )}
           </div>
 
           <button
@@ -275,6 +267,178 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
         {/* Body */}
         <div className="p-4 space-y-3.5 overflow-y-auto flex-1">
+          {/* INTERACTIVE PRODUCT PHOTO CAROUSEL CARD */}
+          <div className="bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black text-slate-700 dark:text-slate-200 uppercase tracking-wide flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>
+                  {lang === 'hi'
+                    ? 'प्रोडक्ट फोटो कैरोसेल (Photo Carousel)'
+                    : 'Product Photo Carousel'}
+                </span>
+              </span>
+              {productImages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIsImageViewerOpen(true)}
+                  className="px-2 py-0.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-black flex items-center gap-1 transition"
+                >
+                  <ZoomIn className="w-3 h-3" />
+                  <span>
+                    {lang === 'hi' ? 'फुल स्क्रीन कैरोसेल' : 'Full Screen'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {productImages.length > 0 ? (
+              <div className="space-y-2">
+                {/* Main Carousel Slide */}
+                <div className="relative h-44 w-full rounded-xl overflow-hidden bg-slate-900 border border-slate-300 dark:border-slate-700 flex items-center justify-center group">
+                  <img
+                    src={currentCarouselImage}
+                    alt={`${product.name} - ${safeSlide + 1}`}
+                    onClick={() => setIsImageViewerOpen(true)}
+                    className="max-h-full max-w-full object-contain cursor-pointer transition-transform duration-200 group-hover:scale-[1.03]"
+                  />
+
+                  {/* Slide Counter Badge */}
+                  <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-black">
+                    {safeSlide + 1} / {productImages.length}
+                  </span>
+
+                  {/* Delete current slide button */}
+                  {onUpdateProductImage && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveCurrentSlide}
+                      className="absolute top-2 right-2 p-1.5 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white shadow-md transition"
+                      title={lang === 'hi' ? 'यह फोटो हटाएं' : 'Delete this photo'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {/* Left / Right Carousel Controls */}
+                  {productImages.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveSlideIndex(
+                            (prev) =>
+                              (prev - 1 + productImages.length) %
+                              productImages.length
+                          )
+                        }
+                        className="absolute left-2 p-1.5 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/20 shadow-md transition active:scale-90"
+                        title={lang === 'hi' ? 'पिछली फोटो' : 'Previous photo'}
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveSlideIndex(
+                            (prev) => (prev + 1) % productImages.length
+                          )
+                        }
+                        className="absolute right-2 p-1.5 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/20 shadow-md transition active:scale-90"
+                        title={lang === 'hi' ? 'अगली फोटो' : 'Next photo'}
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {/* Horizontal Thumbnail Strip */}
+                {productImages.length > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                    {productImages.map((imgUrl, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveSlideIndex(idx)}
+                        className={`relative w-12 h-12 rounded-lg overflow-hidden shrink-0 border-2 transition ${
+                          idx === safeSlide
+                            ? 'border-blue-600 scale-105 shadow-xs'
+                            : 'border-slate-300 dark:border-slate-700 opacity-65 hover:opacity-100'
+                        }`}
+                      >
+                        <img
+                          src={imgUrl}
+                          alt={`Thumb ${idx + 1}`}
+                          className="w-full h-full object-cover bg-white"
+                        />
+                        <span className="absolute bottom-0 right-0 px-1 bg-black/75 text-white text-[8px] font-black">
+                          {idx + 1}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="py-5 px-3 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-center space-y-1">
+                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  {lang === 'hi'
+                    ? 'अभी इस प्रोडक्ट की कोई फोटो नहीं लगी है'
+                    : 'No photos added for this product yet'}
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  {lang === 'hi'
+                    ? 'कैमरे से फोटो खींचें, गैलरी से चुनें या 1 क्लिक में 3 स्टूडियो फोटो जनरेट करें'
+                    : 'Capture via camera, pick from gallery, or generate 3 studio cards'}
+                </p>
+              </div>
+            )}
+
+            {/* Add / Capture / Generate Multiple Photos Buttons */}
+            {onUpdateProductImage && (
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={isUploadingPhoto}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="py-2 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs active:scale-95 transition"
+                >
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {lang === 'hi' ? 'कैमरा फोटो' : 'Camera'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isUploadingPhoto}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs active:scale-95 transition"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {isUploadingPhoto
+                      ? '...'
+                      : lang === 'hi'
+                      ? '+ गैलरी (कई)'
+                      : '+ Gallery'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleGenerateStudioPhotos}
+                  className="py-2 px-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs active:scale-95 transition"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {lang === 'hi' ? 'फोटो जनरेट' : 'Generate'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
           {/* PERMANENT SAVED PACK SIZE CARD */}
           <div className="bg-emerald-50 dark:bg-emerald-950/30 border-2 border-emerald-500/40 dark:border-emerald-700/50 rounded-xl p-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -818,6 +982,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         onClose={() => setIsImageViewerOpen(false)}
         onUpdateImage={onUpdateProductImage}
         lang={lang}
+        initialIndex={safeSlide}
       />
     </div>
   );

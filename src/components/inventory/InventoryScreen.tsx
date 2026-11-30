@@ -2,7 +2,10 @@ import React, { useState, useMemo, useRef } from 'react';
 import { Product, StockMovement } from '../../types';
 import { decomposePieces, isLowStock } from '../../utils/stockLogic';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
-import { compressProductImage } from '../../utils/imageUtils';
+import {
+  compressMultipleProductImages,
+  getProductImages,
+} from '../../utils/imageUtils';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
 import { StockAuditModal, StockAuditAdjustmentItem } from './StockAuditModal';
 import {
@@ -37,7 +40,10 @@ interface InventoryScreenProps {
   onBulkDeleteProducts?: (productIds: string[]) => void;
   onBulkUpdateCategory?: (productIds: string[], newCategory: string) => void;
   onCommitStockAudit?: (adjustments: StockAuditAdjustmentItem[], auditNote?: string) => void;
-  onUpdateProductImage?: (product: Product, newImageDataUrl: string | undefined) => void;
+  onUpdateProductImage?: (
+    product: Product,
+    newImageOrImages: string | string[] | undefined
+  ) => void;
   lang: 'hi' | 'en';
 }
 
@@ -79,11 +85,14 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleQuickPhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !photoUploadTargetProduct || !onUpdateProductImage) return;
+    const files = e.target.files;
+    if (!files || files.length === 0 || !photoUploadTargetProduct || !onUpdateProductImage) return;
     try {
-      const compressed = await compressProductImage(file);
-      onUpdateProductImage(photoUploadTargetProduct, compressed);
+      const existing = getProductImages(photoUploadTargetProduct);
+      const compressedList = await compressMultipleProductImages(files);
+      if (compressedList.length > 0) {
+        onUpdateProductImage(photoUploadTargetProduct, [...existing, ...compressedList]);
+      }
     } catch {
       // ignore error
     } finally {
@@ -788,10 +797,10 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     </div>
                   )}
 
-                  {/* Product Image Thumbnail (Click to open full-screen for customer, or tap camera to set photo) */}
+                  {/* Product Image Thumbnail (Click to open full-screen carousel for customer, or tap camera to set photo) */}
                   {!isSelectionMode && (
                     <div className="shrink-0">
-                      {product.image ? (
+                      {getProductImages(product).length > 0 ? (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -801,15 +810,20 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                           className="w-12 h-12 rounded-xl overflow-hidden border-2 border-emerald-400 dark:border-emerald-600 bg-white relative group shadow-2xs block"
                           title={
                             lang === 'hi'
-                              ? 'ग्राहक को फोटो दिखाने के लिए क्लिक करें'
-                              : 'Tap to show full-screen image to customer'
+                              ? 'ग्राहक को फोटो कैरोसेल दिखाने के लिए क्लिक करें'
+                              : 'Tap to show full-screen photo carousel to customer'
                           }
                         >
                           <img
-                            src={product.image}
+                            src={getProductImages(product)[0]}
                             alt={product.name}
                             className="w-full h-full object-cover group-hover:scale-105 transition"
                           />
+                          {getProductImages(product).length > 1 && (
+                            <span className="absolute top-0.5 left-0.5 px-1 rounded bg-emerald-600 text-white text-[8px] font-black leading-tight shadow">
+                              {getProductImages(product).length}
+                            </span>
+                          )}
                           <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-md bg-black/65 text-white flex items-center justify-center">
                             <ZoomIn className="w-2.5 h-2.5" />
                           </span>
@@ -957,6 +971,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         ref={quickPhotoInputRef}
         type="file"
         accept="image/*"
+        multiple
         onChange={handleQuickPhotoSelected}
         className="hidden"
       />

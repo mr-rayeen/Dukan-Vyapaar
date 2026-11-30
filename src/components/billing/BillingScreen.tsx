@@ -13,8 +13,10 @@ import {
 import { calculateItemTotal, decomposePieces, formatStock } from '../../utils/stockLogic';
 import { getStoredBillingPresets, saveStoredBillingPresets } from '../../utils/storage';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { getProductImages } from '../../utils/imageUtils';
 import { CustomerNameAutocomplete } from '../common/CustomerNameAutocomplete';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
+import { ProductCataloguePage } from './ProductCataloguePage';
 import { UpiQrScannerCard } from './UpiQrScannerCard';
 import { generateUniqueId } from '../../utils/idGenerator';
 import { showToast } from '../common/ToastProvider';
@@ -34,6 +36,7 @@ import {
   ShoppingCart,
   X,
   ChevronRight,
+  ChevronLeft,
   BookOpen,
   ShieldCheck,
   Calendar,
@@ -47,6 +50,8 @@ import {
   RotateCcw,
   ZoomIn,
   QrCode,
+  Images,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface BillingScreenProps {
@@ -84,8 +89,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   // Track which cart items have custom rate editor expanded (hidden by default!)
   const [customRateOpenMap, setCustomRateOpenMap] = useState<Record<string, boolean>>({});
 
-  // Product Image Showcase Viewer in Billing
+  // Product Image Showcase Viewer & Full-Page Product Catalogue State
   const [viewerProduct, setViewerProduct] = useState<Product | null>(null);
+  const [viewerInitialIndex, setViewerInitialIndex] = useState<number>(0);
+  const [isCataloguePageOpen, setIsCataloguePageOpen] = useState<boolean>(false);
+  const [catalogueInitialProduct, setCatalogueInitialProduct] = useState<Product | null>(null);
+  const [productSlideMap] = useState<Record<string, number>>({});
 
   // UPI QR Code display states during Billing
   const [showTopUpiQr, setShowTopUpiQr] = useState<boolean>(false);
@@ -268,6 +277,92 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     if (searchQuery !== '') {
       setSearchQuery('');
     }
+    setErrorMessage(null);
+  };
+
+  // Quick Add +1 Full Box to Cart (Used by Billing Photo Carousel & Carousel Modal)
+  const handleAddBoxToCart = (product: Product) => {
+    const existingIndex = cart.findIndex((item) => item.productId === product.id);
+    if (existingIndex > -1) {
+      const item = cart[existingIndex];
+      const newCartonQty = item.cartonQty + 1;
+      const newTotalPieces = newCartonQty * item.packSize + item.pieceQty;
+      if (!isOldPadBill && newTotalPieces > product.totalPieces) {
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'गोदाम में स्टॉक कम है!' : 'Stock Limit Reached',
+          message:
+            lang === 'hi'
+              ? `"${product.name}" का कुल स्टॉक केवल ${product.totalPieces} लड़ी है।`
+              : `Only ${product.totalPieces} ladi available for "${product.name}".`,
+        });
+        return;
+      }
+      const updated = [...cart];
+      updated[existingIndex] = {
+        ...item,
+        cartonQty: newCartonQty,
+        totalPieces: newTotalPieces,
+        totalAmount: calculateItemTotal(
+          newCartonQty,
+          item.pieceQty,
+          item.cartonPrice,
+          item.piecePrice
+        ),
+      };
+      setCart(updated);
+      showToast({
+        type: 'info',
+        title: lang === 'hi' ? '+1 बॉक्स कार्ट में जोड़ा गया' : 'Added +1 Box to Cart',
+        message: `${product.name} (${newCartonQty} Box${item.pieceQty > 0 ? ` + ${item.pieceQty} Ladi` : ''})`,
+        duration: 1400,
+      });
+    } else {
+      if (!isOldPadBill && product.totalPieces < product.packSize) {
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'पूरा बॉक्स स्टॉक में नहीं है' : 'Full Box Not in Stock',
+          message:
+            lang === 'hi'
+              ? `"${product.name}" में 1 बॉक्स (${product.packSize} लड़ी) से कम स्टॉक (${product.totalPieces} लड़ी) है।`
+              : `"${product.name}" has less than 1 full box (${product.totalPieces}/${product.packSize} ladi).`,
+        });
+        return;
+      }
+      const cartonQty = 1;
+      const pieceQty = 0;
+      const totalPieces = product.packSize;
+      const totalAmount = calculateItemTotal(
+        cartonQty,
+        pieceQty,
+        product.salePriceCarton,
+        product.salePricePiece
+      );
+      setCart([
+        ...cart,
+        {
+          productId: product.id,
+          productName: product.name,
+          packSize: product.packSize,
+          cartonQty,
+          pieceQty,
+          totalPieces,
+          cartonPrice: product.salePriceCarton,
+          piecePrice: product.salePricePiece,
+          totalAmount,
+        },
+      ]);
+      showToast({
+        type: 'info',
+        title: lang === 'hi' ? '1 बॉक्स कार्ट में जोड़ा गया' : 'Added 1 Box to Cart',
+        message: `${product.name} (1 Box = ${product.packSize} Ladi)`,
+        duration: 1500,
+      });
+    }
+    if (!cartSchemeFreeProductId) {
+      setCartSchemeFreeProductId(product.id);
+    }
+    markProductRecentlyAdded(product.id);
     setErrorMessage(null);
   };
 
@@ -1608,6 +1703,57 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
           </div>
         )}
 
+        {/* Full-Page Product Catalogue Option (Replaced inline carousel with Full-Page Catalogue launcher) */}
+        {products.length > 0 && (
+          <div
+            onClick={() => {
+              setCatalogueInitialProduct(null);
+              setIsCataloguePageOpen(true);
+            }}
+            className="bg-gradient-to-r from-emerald-600 via-teal-600 to-slate-900 rounded-xl p-3 text-white shadow-sm cursor-pointer hover:opacity-95 active:scale-[0.99] transition flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <LayoutGrid className="w-5 h-5 text-emerald-200" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs sm:text-sm font-black text-white">
+                    {lang === 'hi'
+                      ? 'प्रोडक्ट कैटलॉग (Product Catalogue)'
+                      : 'Product Catalogue (Full Page)'}
+                  </span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-white text-[9px] font-black">
+                    {products.length} {lang === 'hi' ? 'प्रोडक्ट्स' : 'Items'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-emerald-100 font-semibold truncate mt-0.5">
+                  {lang === 'hi'
+                    ? 'फुल पेज में फोटो देखें (Grid / List), स्लाइड करें व कार्ट में जोड़ें'
+                    : 'Browse photos in Grid/List view, slide products & add to cart'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {totalCartBilledLadi > 0 && (
+                <div className="hidden sm:block bg-black/30 border border-white/15 rounded-lg px-2 py-1 text-right">
+                  <span className="text-[9px] font-bold text-emerald-200 block leading-none">
+                    {totalCartBilledLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                  </span>
+                  <span className="text-[11px] font-black text-white">
+                    ₹{subtotal.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+              <span className="px-3 py-1.5 rounded-xl bg-white text-emerald-900 text-[11px] font-black flex items-center gap-1 shadow-xs">
+                <span>{lang === 'hi' ? 'खोलें' : 'Open'}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Products Quick List (Recently added items automatically float to the top!) */}
         {filteredProducts.length === 0 ? (
           <div className="p-8 text-center bg-slate-50 dark:bg-slate-900/50 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl space-y-2">
@@ -1635,6 +1781,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
               );
               const isOutOfStock = product.totalPieces <= 0;
               const disableAddButton = isOutOfStock && !isOldPadBill;
+              const prodImgs = getProductImages(product);
+              const rowSlideIdx =
+                prodImgs.length > 0
+                  ? (productSlideMap[product.id] || 0) % prodImgs.length
+                  : 0;
 
               return (
                 <div
@@ -1647,34 +1798,48 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       : 'bg-slate-50 dark:bg-slate-900/80 hover:bg-slate-100/80 dark:hover:bg-slate-900 border-slate-200 dark:border-slate-700'
                   }`}
                 >
-                  {/* Product Photo Thumbnail in Billing (Click to open full-screen for customer) */}
-                  {product.image ? (
+                  {/* Product Photo Thumbnail in Billing (Click to open Full-Page Catalogue Product View with Ladi price & Slide) */}
+                  {prodImgs.length > 0 ? (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setViewerProduct(product);
+                        setCatalogueInitialProduct(product);
+                        setIsCataloguePageOpen(true);
                       }}
-                      className="w-11 h-11 rounded-xl overflow-hidden border-2 border-emerald-400 dark:border-emerald-600 bg-white shrink-0 relative group shadow-2xs"
+                      className="w-12 h-12 rounded-xl overflow-hidden border-2 border-emerald-400 dark:border-emerald-600 bg-white shrink-0 relative group shadow-2xs"
                       title={
                         lang === 'hi'
-                          ? 'ग्राहक को फोटो दिखाने के लिए क्लिक करें'
-                          : 'Tap to show full-screen product photo to customer'
+                          ? 'फुल व्यू में देखने व कार्ट में जोड़ने के लिए क्लिक करें'
+                          : 'Tap to open full product view with Add-to-Cart'
                       }
                     >
                       <img
-                        src={product.image}
+                        src={prodImgs[rowSlideIdx]}
                         alt={product.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition"
                       />
+                      {prodImgs.length > 1 && (
+                        <span className="absolute top-0.5 left-0.5 px-1 rounded bg-emerald-600 text-white text-[8px] font-black leading-tight">
+                          {rowSlideIdx + 1}/{prodImgs.length}
+                        </span>
+                      )}
                       <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 rounded bg-black/65 text-white flex items-center justify-center">
                         <ZoomIn className="w-2.5 h-2.5" />
                       </span>
                     </button>
                   ) : (
-                    <div className="w-11 h-11 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCatalogueInitialProduct(product);
+                        setIsCataloguePageOpen(true);
+                      }}
+                      className="w-12 h-12 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0 hover:border-emerald-400 transition"
+                    >
                       <Package className="w-4 h-4" />
-                    </div>
+                    </button>
                   )}
 
                   <div className="min-w-0 flex-1">
@@ -3110,12 +3275,50 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
           document.body
         )}
 
-      {/* Full-Screen Customer Showcase Lightbox when tapping a Product Photo in Billing */}
+      {/* Full-Page Product Catalogue (Grid / List View + Swipeable Full Product View with ONLY Ladi Price & Cart Summary) */}
+      <ProductCataloguePage
+        isOpen={isCataloguePageOpen}
+        onClose={() => {
+          setIsCataloguePageOpen(false);
+          setCatalogueInitialProduct(null);
+        }}
+        products={products}
+        cart={cart}
+        totalCartLadi={totalCartBilledLadi}
+        totalCartValue={subtotal}
+        isOldPadBill={isOldPadBill}
+        onAddLadiToCart={(prod) => handleAddToCart(prod)}
+        onUpdateLadiQty={(prodId, boxQty, ladiQty) =>
+          handleUpdateItemQty(prodId, boxQty, ladiQty)
+        }
+        onRemoveFromCart={(prodId) => handleRemoveFromCart(prodId)}
+        onOpenCartDrawer={() => setIsCartOpen(true)}
+        initialSelectedProduct={catalogueInitialProduct}
+        lang={lang}
+      />
+
+      {/* Full-Screen Customer Showcase Carousel with Direct Add-to-Cart Controls in Billing */}
       <ProductImageViewerModal
         product={viewerProduct}
         isOpen={Boolean(viewerProduct)}
         onClose={() => setViewerProduct(null)}
         lang={lang}
+        initialIndex={viewerInitialIndex}
+        cartItem={
+          viewerProduct
+            ? cart.find((item) => item.productId === viewerProduct.id)
+            : undefined
+        }
+        onAddLadiToCart={(prod) => handleAddToCart(prod)}
+        onAddBoxToCart={(prod) => handleAddBoxToCart(prod)}
+        onUpdateCartQty={(prodId, boxQty, ladiQty) => {
+          if (boxQty <= 0 && ladiQty <= 0) {
+            handleRemoveFromCart(prodId);
+          } else {
+            handleUpdateItemQty(prodId, boxQty, ladiQty);
+          }
+        }}
+        onViewCart={() => setIsCartOpen(true)}
       />
     </div>
   );

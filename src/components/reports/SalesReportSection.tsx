@@ -1,9 +1,10 @@
 import React, { useState, useMemo } from 'react';
-import { Bill, Product } from '../../types';
+import { Bill, Expense, Product } from '../../types';
 import { decomposePieces } from '../../utils/stockLogic';
 import { getLocalDateKey, formatDateGroupHeader } from '../../utils/dateUtils';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import { InfoTooltipBubble } from '../common/InfoTooltipBubble';
+import { RechartsAnalyticsSection } from './RechartsAnalyticsSection';
 import {
   TrendingUp,
   Calendar,
@@ -20,6 +21,7 @@ import {
   CreditCard,
   Gift,
   ShoppingBag,
+  BarChart3,
 } from 'lucide-react';
 
 export type SalesTimeRange = 'daily' | 'weekly' | 'monthly' | 'all_time';
@@ -27,6 +29,8 @@ export type SalesTimeRange = 'daily' | 'weekly' | 'monthly' | 'all_time';
 interface SalesReportSectionProps {
   bills: Bill[];
   products: Product[];
+  expenses?: Expense[];
+  onOpenExpenseModal?: () => void;
   lang: 'hi' | 'en';
   onViewBill?: (bill: Bill) => void;
 }
@@ -77,11 +81,15 @@ interface DaySalesGroup {
 export const SalesReportSection: React.FC<SalesReportSectionProps> = ({
   bills,
   products,
+  expenses = [],
+  onOpenExpenseModal,
   lang,
   onViewBill,
 }) => {
   const [timeRange, setTimeRange] = useState<SalesTimeRange>('monthly');
-  const [viewMode, setViewMode] = useState<'datewise_items' | 'item_ranking'>('datewise_items');
+  const [viewMode, setViewMode] = useState<'datewise_items' | 'item_ranking' | 'charts'>(
+    'datewise_items'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [collapsedDates, setCollapsedDates] = useState<Record<string, boolean>>({});
@@ -658,88 +666,103 @@ export const SalesReportSection: React.FC<SalesReportSectionProps> = ({
         )}
       </div>
 
-      {/* 3. Sub-View Toggle: Date-wise Daily Item Sales (Grouped by Date) vs Overall Top Selling Items */}
-      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+      {/* 3. Sub-View Toggle: Date-wise Daily Item Sales vs Top Selling Items vs Visual Charts */}
+      <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
         <button
           type="button"
           onClick={() => setViewMode('datewise_items')}
-          className={`py-2 px-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition ${
             viewMode === 'datewise_items'
               ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
               : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60'
           }`}
         >
-          <Calendar className="w-3.5 h-3.5" />
+          <Calendar className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">
-            {lang === 'hi'
-              ? 'तारीख अनुसार आइटम बिक्री'
-              : 'Date-wise Item Sales'}
+            {lang === 'hi' ? 'तारीख-वार आइटम' : 'Date-wise Items'}
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setViewMode('item_ranking')}
-          className={`py-2 px-2.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition ${
+          className={`py-2 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition ${
             viewMode === 'item_ranking'
               ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
               : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60'
           }`}
         >
-          <Award className="w-3.5 h-3.5" />
+          <Award className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">
             {lang === 'hi'
-              ? `आइटम रैंकिंग (${salesData.uniqueItemsSoldCount})`
+              ? `टॉप आइटम (${salesData.uniqueItemsSoldCount})`
               : `Top Items (${salesData.uniqueItemsSoldCount})`}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setViewMode('charts')}
+          className={`py-2 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition ${
+            viewMode === 'charts'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/60'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            {lang === 'hi' ? 'ग्राफ़ (Charts)' : 'Charts'}
           </span>
         </button>
       </div>
 
-      {/* 4. Search Bar & Expand/Collapse All Controls */}
-      <div className="flex items-center gap-1.5">
-        <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              lang === 'hi'
-                ? 'आइटम का नाम, कैटेगरी या तारीख खोजें...'
-                : 'Search item name, category, or date...'
-            }
-            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-7 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 shadow-2xs"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+      {/* 4. Search Bar & Expand/Collapse All Controls (Only for item views) */}
+      {viewMode !== 'charts' && (
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={
+                lang === 'hi'
+                  ? 'आइटम का नाम, कैटेगरी या तारीख खोजें...'
+                  : 'Search item name, category, or date...'
+              }
+              className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-7 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500 shadow-2xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {viewMode === 'datewise_items' && filteredDayGroups.length > 0 && (
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={expandAllDates}
+                className="px-2 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-emerald-400 transition"
+              >
+                {lang === 'hi' ? 'सब खोलें' : 'Expand All'}
+              </button>
+              <button
+                type="button"
+                onClick={collapseAllDates}
+                className="px-2 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-slate-400 transition"
+              >
+                {lang === 'hi' ? 'सब बंद' : 'Collapse All'}
+              </button>
+            </div>
           )}
         </div>
-
-        {viewMode === 'datewise_items' && filteredDayGroups.length > 0 && (
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={expandAllDates}
-              className="px-2 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-emerald-400 transition"
-            >
-              {lang === 'hi' ? 'सब खोलें' : 'Expand All'}
-            </button>
-            <button
-              type="button"
-              onClick={collapseAllDates}
-              className="px-2 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-extrabold text-slate-700 dark:text-slate-200 hover:border-slate-400 transition"
-            >
-              {lang === 'hi' ? 'सब बंद' : 'Collapse All'}
-            </button>
-          </div>
-        )}
-      </div>
+      )}
 
       {/* 5. VIEW MODE 1: DATE-WISE DAILY ITEM SALES (Grouped by Date with Expand/Collapse) */}
       {viewMode === 'datewise_items' && (
@@ -1126,6 +1149,20 @@ export const SalesReportSection: React.FC<SalesReportSectionProps> = ({
               );
             })
           )}
+        </div>
+      )}
+
+      {/* 7. VIEW MODE 3: VISUAL SALES, UDHAR & COLLECTION CHARTS (Merged cleanly inside Sales) */}
+      {viewMode === 'charts' && (
+        <div className="space-y-3">
+          <RechartsAnalyticsSection
+            bills={rangedBills}
+            allBills={bills}
+            products={products}
+            expenses={expenses}
+            onOpenExpenseModal={onOpenExpenseModal}
+            lang={lang}
+          />
         </div>
       )}
     </div>
