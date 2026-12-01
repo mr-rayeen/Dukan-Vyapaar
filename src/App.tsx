@@ -22,6 +22,7 @@ import {
   getStoredProducts,
   getStoredPurchases,
   getStoredSettings,
+  loadAllProductImagesFromIDB,
   resetAppToDemoData,
   saveStoredBills,
   saveStoredExpenses,
@@ -31,6 +32,7 @@ import {
   saveStoredSettings,
   upsertCustomerInStorage,
 } from './utils/storage';
+import { getProductImages, recompressDataUrl } from './utils/imageUtils';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { MobileHeader } from './components/layout/MobileHeader';
 import { BottomNavigation, TabKey } from './components/layout/BottomNavigation';
@@ -229,6 +231,69 @@ export default function App() {
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
 
   const isOnline = useOnlineStatus();
+
+  // Hydrate full carousel images from IndexedDB and auto-compact any legacy oversized base64 images on mount
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const idbMap = await loadAllProductImagesFromIDB();
+        if (cancelled) return;
+
+        let changed = false;
+        const compacted: Product[] = [];
+
+        for (const p of products) {
+          const idbImgs = idbMap[p.id] || [];
+          const localImgs = getProductImages(p);
+          const mergedImgs = idbImgs.length >= localImgs.length ? idbImgs : localImgs;
+
+          if (mergedImgs.length === 0) {
+            compacted.push(p);
+            continue;
+          }
+
+          const slimImgs: string[] = [];
+          for (const rawUrl of mergedImgs) {
+            if (rawUrl && rawUrl.startsWith('data:image/') && rawUrl.length > 45000) {
+              const smaller = await recompressDataUrl(rawUrl);
+              if (smaller.length < rawUrl.length) {
+                changed = true;
+              }
+              slimImgs.push(smaller);
+            } else {
+              slimImgs.push(rawUrl);
+            }
+          }
+
+          if (
+            slimImgs.length !== localImgs.length ||
+            p.image !== slimImgs[0] ||
+            !Array.isArray(p.images)
+          ) {
+            changed = true;
+          }
+
+          compacted.push({
+            ...p,
+            image: slimImgs[0],
+            images: slimImgs,
+          });
+        }
+
+        if (changed && !cancelled) {
+          setProducts(compacted);
+          saveStoredProducts(compacted);
+        }
+      } catch {
+        // Ignore background compaction error
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto-sync state to LocalStorage safely
   useEffect(() => {
@@ -684,7 +749,6 @@ export default function App() {
           : p
       );
       setProducts(updated);
-      saveStoredProducts(updated);
 
       if (selectedProductForDetail && selectedProductForDetail.id === targetProduct.id) {
         setSelectedProductForDetail({

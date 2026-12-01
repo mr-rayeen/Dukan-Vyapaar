@@ -546,6 +546,115 @@ export function saveStoredSettings(settings: ShopSettings): void {
   localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
 }
 
+const IDB_NAME = 'dukaan_image_vault_db';
+const IDB_STORE = 'product_images';
+
+function openImageVaultDB(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('indexedDB' in window)) {
+      resolve(null);
+      return;
+    }
+    try {
+      const req = window.indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function extractProductImageList(p: Pick<Product, 'image' | 'images'>): string[] {
+  const list: string[] = [];
+  if (Array.isArray(p.images)) {
+    for (const img of p.images) {
+      if (img && typeof img === 'string' && !list.includes(img)) {
+        list.push(img);
+      }
+    }
+  }
+  if (p.image && typeof p.image === 'string' && !list.includes(p.image)) {
+    list.unshift(p.image);
+  }
+  return list;
+}
+
+/**
+ * Persists all product image arrays into IndexedDB (unlimited browser quota)
+ * so photos are never lost even if localStorage reaches its 5MB cap.
+ */
+export async function saveProductImagesToIDB(products: Product[]): Promise<void> {
+  const db = await openImageVaultDB();
+  if (!db) return;
+  try {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    const store = tx.objectStore(IDB_STORE);
+    const activeIds = new Set<string>();
+
+    for (const p of products) {
+      if (!p || !p.id) continue;
+      activeIds.add(p.id);
+      const imgs = extractProductImageList(p);
+      if (imgs.length > 0) {
+        store.put(imgs, p.id);
+      } else {
+        store.delete(p.id);
+      }
+    }
+  } catch {
+    // Ignore IDB write error
+  }
+}
+
+/**
+ * Loads all product image arrays from IndexedDB on startup to hydrate products.
+ */
+export async function loadAllProductImagesFromIDB(): Promise<Record<string, string[]>> {
+  const db = await openImageVaultDB();
+  if (!db) return {};
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const result: Record<string, string[]> = {};
+      const cursorReq = store.openCursor();
+      cursorReq.onsuccess = (e) => {
+        const cursor = (e.target as IDBRequest<IDBCursorWithValue | null>).result;
+        if (cursor) {
+          if (typeof cursor.key === 'string' && Array.isArray(cursor.value)) {
+            result[cursor.key] = cursor.value;
+          }
+          cursor.continue();
+        } else {
+          resolve(result);
+        }
+      };
+      cursorReq.onerror = () => resolve({});
+    } catch {
+      resolve({});
+    }
+  });
+}
+
+function hydrateProductImagesInMemory(p: Product): Product {
+  const imgs = extractProductImageList(p);
+  if (imgs.length === 0) {
+    return { ...p, image: undefined, images: undefined };
+  }
+  return {
+    ...p,
+    image: imgs[0],
+    images: imgs,
+  };
+}
+
 export function getStoredProducts(): Product[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
@@ -555,21 +664,98 @@ export function getStoredProducts(): Product[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     const isManualDemo = localStorage.getItem(STORAGE_KEYS.MANUAL_DEMO_FLAG) === 'true';
-    if (!isManualDemo) {
-      const cleaned = parsed.filter((p: Product) => p && !DEMO_PRODUCT_IDS.has(p.id));
-      if (cleaned.length !== parsed.length) {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(cleaned));
-      }
-      return cleaned;
-    }
-    return parsed;
+    const baseList: Product[] = !isManualDemo
+      ? parsed.filter((p: Product) => p && !DEMO_PRODUCT_IDS.has(p.id))
+      : parsed;
+
+    return baseList.map(hydrateProductImagesInMemory);
   } catch {
     return [];
   }
 }
 
 export function saveStoredProducts(products: Product[]): void {
-  localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
+  // 1. Always back up full multi-photo arrays to IndexedDB asynchronously
+  void saveProductImagesToIDB(products);
+
+  // 2. Deduplicate `image` vs `images` for localStorage serialization
+  // (storing `image` when 1 photo, or `images` when >1 photo, eliminating 2x duplication)
+  const deduplicatedForStorage = products.map((p) => {
+    const imgs = extractProductImageList(p);
+    const copy: Product = { ...p };
+    if (imgs.length === 0) {
+      delete copy.image;
+      delete copy.images;
+    } else if (imgs.length === 1) {
+      copy.image = imgs[0];
+      delete copy.images;
+    } else {
+      delete copy.image;
+      copy.images = imgs;
+    }
+    return copy;
+  });
+
+  // Tier 1: Direct save of deduplicated products
+  try {
+    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(deduplicatedForStorage));
+    return;
+  } catch {
+    // QuotaExceededError — proceed to Tier 2
+  }
+
+  // Tier 2: Trim old stock movement logs in localStorage to free space and retry
+  try {
+    const rawMov = localStorage.getItem(STORAGE_KEYS.MOVEMENTS);
+    if (rawMov) {
+      const parsedMov = JSON.parse(rawMov);
+      if (Array.isArray(parsedMov) && parsedMov.length > 200) {
+        localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify(parsedMov.slice(0, 200)));
+      }
+    }
+    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(deduplicatedForStorage));
+    return;
+  } catch {
+    // Proceed to Tier 3
+  }
+
+  // Tier 3: Keep only primary thumbnail (`image: imgs[0]`) in localStorage
+  // (full carousel photos remain in IndexedDB & React state)
+  const primaryOnlyForStorage = products.map((p) => {
+    const imgs = extractProductImageList(p);
+    const copy: Product = { ...p };
+    delete copy.images;
+    if (imgs.length > 0) {
+      copy.image = imgs[0];
+    } else {
+      delete copy.image;
+    }
+    return copy;
+  });
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(primaryOnlyForStorage));
+    return;
+  } catch {
+    // Proceed to Tier 4
+  }
+
+  // Tier 4: Offload largest base64 strings from localStorage (stored in IndexedDB) until it fits
+  const slimmed = primaryOnlyForStorage.map((p) => ({ ...p }));
+  const indicesByImageSize = slimmed
+    .map((p, idx) => ({ idx, len: p.image ? p.image.length : 0 }))
+    .filter((item) => item.len > 0)
+    .sort((a, b) => b.len - a.len);
+
+  for (const { idx } of indicesByImageSize) {
+    delete slimmed[idx].image;
+    try {
+      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(slimmed));
+      return;
+    } catch {
+      // Continue offloading next largest image to IndexedDB
+    }
+  }
 }
 
 export function getStoredBills(): Bill[] {
@@ -624,7 +810,16 @@ export function getStoredMovements(): StockMovement[] {
 }
 
 export function saveStoredMovements(movements: StockMovement[]): void {
-  localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify(movements));
+  try {
+    localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify(movements));
+  } catch {
+    // If quota is tight, keep latest 200 movements
+    try {
+      localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify(movements.slice(0, 200)));
+    } catch {
+      // Non-critical history log
+    }
+  }
 }
 
 export const INITIAL_PURCHASES: SupplierPurchase[] = [
