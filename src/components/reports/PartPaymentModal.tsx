@@ -1,6 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { Bill } from '../../types';
 import {
+  getTodayDateInput,
+  isNotTodayDateInput,
+  formatShortDisplayDate,
+  dateInputToIso,
+} from '../../utils/dateUtils';
+import {
   matchesSpaceInsensitive,
   normalizeForSpaceInsensitiveSearch,
 } from '../../utils/searchUtils';
@@ -14,6 +20,7 @@ import {
   Search,
   AlertCircle,
   CreditCard,
+  Calendar,
 } from 'lucide-react';
 
 interface PartPaymentModalProps {
@@ -32,6 +39,7 @@ interface PartPaymentModalProps {
     notes?: string;
     settleWithWaiver?: boolean;
     waiverDiscount?: number;
+    paymentDate?: string;
   }) => void;
   onSettleUdhar?: (billId: string) => void;
   lang: 'hi' | 'en';
@@ -77,6 +85,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'upi'>('cash');
   const [notes, setNotes] = useState<string>('');
   const [settleWithWaiver, setSettleWithWaiver] = useState<boolean>(false);
+  const [paymentDateKey, setPaymentDateKey] = useState<string>(() => getTodayDateInput());
 
   // Extract all existing customers from bills + saved customer database (deduplicated space-insensitively)
   const existingCustomers = useMemo(() => {
@@ -235,6 +244,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
 
     const custName = selectedBill?.customerName || selectedCustomer?.name || '';
     const custPhone = selectedBill?.customerPhone || selectedCustomer?.phone || '';
+    const selectedPaymentIso = dateInputToIso(paymentDateKey);
 
     if (selectedBill && shortfall > 0 && settleWithWaiver) {
       onRecordPayment({
@@ -250,6 +260,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
             : `Chutta Waiver Settle (₹${parsedAmount} Paid + ₹${shortfall} Waiver)`),
         settleWithWaiver: true,
         waiverDiscount: shortfall,
+        paymentDate: selectedPaymentIso,
       });
     } else if (selectedBill && parsedAmount >= billRemaining && onSettleUdhar) {
       onRecordPayment({
@@ -259,6 +270,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
         amount: parsedAmount,
         paymentMethod,
         notes: notes.trim() || (lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'),
+        paymentDate: selectedPaymentIso,
       });
     } else {
       onRecordPayment({
@@ -268,6 +280,7 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
         amount: parsedAmount,
         paymentMethod,
         notes: notes.trim() || undefined,
+        paymentDate: selectedPaymentIso,
       });
     }
 
@@ -348,6 +361,42 @@ export const PartPaymentModal: React.FC<PartPaymentModalProps> = ({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Top Payment Collection Date Picker Bar (Defaults to Today) */}
+        <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <label className="font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 text-[11px]">
+              <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              <span>{lang === 'hi' ? 'पेमेंट तारीख (Payment Date):' : 'Payment Date:'}</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={paymentDateKey}
+                onChange={(e) => setPaymentDateKey(e.target.value || getTodayDateInput())}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+              />
+              {isNotTodayDateInput(paymentDateKey) && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentDateKey(getTodayDateInput())}
+                  className="px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 text-[10px] font-black"
+                >
+                  {lang === 'hi' ? 'आज (Today)' : 'Today'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isNotTodayDateInput(paymentDateKey) && (
+            <div className="px-2.5 py-1 rounded-lg bg-amber-100/90 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[10.5px] font-black flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span>
+                Payment Date: {formatShortDisplayDate(paymentDateKey)} (Not Today)
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Content Container */}

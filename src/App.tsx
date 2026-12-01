@@ -42,6 +42,7 @@ import { ReportsScreen } from './components/reports/ReportsScreen';
 import { ProductFormModal } from './components/inventory/ProductFormModal';
 import { ProductDetailModal } from './components/inventory/ProductDetailModal';
 import { BillSuccessModal } from './components/billing/BillSuccessModal';
+import { EditBillModal } from './components/billing/EditBillModal';
 import { ExpenseModal } from './components/expenses/ExpenseModal';
 import { MenuScreen } from './components/menu/MenuScreen';
 import { ProfileScreen } from './components/menu/ProfileScreen';
@@ -224,6 +225,7 @@ export default function App() {
   const [openDetailWithAddStock, setOpenDetailWithAddStock] = useState<boolean>(false);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const [latestBill, setLatestBill] = useState<Bill | null>(null);
+  const [billToEdit, setBillToEdit] = useState<Bill | null>(null);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
 
   const isOnline = useOnlineStatus();
@@ -1122,6 +1124,126 @@ export default function App() {
     }
   };
 
+  // Handle Edit Bill: First reverse old stock deduction, then apply new stock deduction, recalculate Udhar balance & save Edit Log
+  const handleEditBill = (updatedBill: Bill) => {
+    try {
+      const oldBill = bills.find((b) => b.id === updatedBill.id);
+      if (!oldBill) {
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'बिल नहीं मिला' : 'Bill Not Found',
+          message: lang === 'hi' ? 'एडिट करने के लिए बिल नहीं मिला।' : 'Could not find bill to edit.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const stockDeltaMap = new Map<string, number>();
+
+      // Step 1: Reverse old stock deduction (if old bill deducted stock)
+      const oldHadNoStockCut = Boolean(oldBill.noStockDeduction || oldBill.isOldPadBill);
+      if (!oldHadNoStockCut) {
+        oldBill.items.forEach((item) => {
+          const oldUsed = item.cartonQty * item.packSize + item.pieceQty + (item.freePieceQty || 0);
+          stockDeltaMap.set(item.productId, (stockDeltaMap.get(item.productId) || 0) + oldUsed);
+        });
+        if ((oldBill.cartSchemeFreeQty || 0) > 0 && oldBill.cartSchemeFreeProductId) {
+          stockDeltaMap.set(
+            oldBill.cartSchemeFreeProductId,
+            (stockDeltaMap.get(oldBill.cartSchemeFreeProductId) || 0) + (oldBill.cartSchemeFreeQty || 0)
+          );
+        }
+      }
+
+      // Step 2: Apply new stock deduction (if updated bill deducts stock)
+      const newHasNoStockCut = Boolean(updatedBill.noStockDeduction || updatedBill.isOldPadBill);
+      if (!newHasNoStockCut) {
+        updatedBill.items.forEach((item) => {
+          const newUsed = item.cartonQty * item.packSize + item.pieceQty + (item.freePieceQty || 0);
+          stockDeltaMap.set(item.productId, (stockDeltaMap.get(item.productId) || 0) - newUsed);
+        });
+        if ((updatedBill.cartSchemeFreeQty || 0) > 0 && updatedBill.cartSchemeFreeProductId) {
+          stockDeltaMap.set(
+            updatedBill.cartSchemeFreeProductId,
+            (stockDeltaMap.get(updatedBill.cartSchemeFreeProductId) || 0) - (updatedBill.cartSchemeFreeQty || 0)
+          );
+        }
+      }
+
+      // Step 3: Apply net stock delta to products & log stock adjustment movements
+      const newMovements: StockMovement[] = [];
+      const updatedProducts = products.map((p) => {
+        const delta = stockDeltaMap.get(p.id) || 0;
+        if (delta === 0) return p;
+
+        const nextTotalPieces = Math.max(0, p.totalPieces + delta);
+        const absDelta = Math.abs(delta);
+        const decomposed = decomposePieces(absDelta, p.packSize);
+
+        newMovements.push({
+          id: generateUniqueId(`mov-edit-${p.id}`),
+          productId: p.id,
+          productName: p.name,
+          type: 'adjustment',
+          cartonQty: decomposed.cartons,
+          pieceQty: decomposed.loosePieces,
+          totalPiecesDelta: delta,
+          remainingTotalPieces: nextTotalPieces,
+          referenceId: updatedBill.billNumber,
+          notes: `Bill Edited: #${updatedBill.billNumber} (${delta > 0 ? `+${delta}L restored` : `${delta}L deducted`})`,
+          timestamp: nowIso,
+        });
+
+        return {
+          ...p,
+          totalPieces: nextTotalPieces,
+          updatedAt: nowIso,
+        };
+      });
+
+      if (newMovements.length > 0) {
+        const nextMovements = [...newMovements, ...movements];
+        setProducts(updatedProducts);
+        setMovements(nextMovements);
+        saveStoredProducts(updatedProducts);
+        saveStoredMovements(nextMovements);
+      }
+
+      // Step 4: Save updated bill & update customer directory
+      const updatedBills = bills.map((b) => (b.id === updatedBill.id ? updatedBill : b));
+      setBills(updatedBills);
+      saveStoredBills(updatedBills);
+
+      if (updatedBill.customerName && updatedBill.customerName !== 'Walk-in Customer') {
+        upsertCustomerInStorage(updatedBill.customerName, updatedBill.customerPhone);
+      }
+
+      if (latestBill?.id === updatedBill.id) {
+        setLatestBill(updatedBill);
+      }
+
+      setBillToEdit(null);
+
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `बिल #${updatedBill.billNumber} अपडेट हो गया!`
+            : `Bill #${updatedBill.billNumber} Edited & Updated!`,
+        message:
+          lang === 'hi'
+            ? `स्टॉक और खाता बैलेंस ऑटोमैटिक एडजस्ट कर दिया गया है (कुल ₹${updatedBill.totalAmount.toLocaleString('en-IN')})`
+            : `Stock and ledger balance automatically adjusted (Total ₹${updatedBill.totalAmount.toLocaleString('en-IN')})`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'बिल एडिट करने में समस्या' : 'Failed to Edit Bill',
+        message: err?.message || 'Error updating bill and adjusting stock',
+      });
+    }
+  };
+
   // Settle Udhar Bill completely
   const handleSettleUdhar = (billId: string) => {
     try {
@@ -1190,6 +1312,7 @@ export default function App() {
     notes?: string;
     settleWithWaiver?: boolean;
     waiverDiscount?: number;
+    paymentDate?: string;
   }) => {
     try {
       if (!payment.amount || payment.amount <= 0) {
@@ -1202,6 +1325,7 @@ export default function App() {
       }
 
       const nowIso = new Date().toISOString();
+      const effectivePayDate = payment.paymentDate || nowIso;
       let totalWaivedAmount = 0;
 
       const paymentRecord: PaymentRecord = {
@@ -1212,8 +1336,8 @@ export default function App() {
         amount: payment.amount,
         paymentMethod: payment.paymentMethod,
         notes: payment.notes,
-        date: nowIso,
-        createdAt: nowIso,
+        date: effectivePayDate,
+        createdAt: effectivePayDate,
       };
 
       let updatedBills = [...bills];
@@ -1636,6 +1760,10 @@ export default function App() {
                         setLatestBill(fresh);
                         setIsSuccessModalOpen(true);
                       }}
+                      onEditBill={(bill) => {
+                        const fresh = bills.find((b) => b.id === bill.id) || bill;
+                        setBillToEdit(fresh);
+                      }}
                       onUpdateCustomerInBills={(oldNormKey, newName, newPhone) => {
                         const updated = bills.map((b) => {
                           const bNorm = (b.customerName || '')
@@ -1759,6 +1887,10 @@ export default function App() {
                             setLatestBill(fresh);
                             setIsSuccessModalOpen(true);
                           }}
+                          onEditBill={(bill) => {
+                            const fresh = bills.find((b) => b.id === bill.id) || bill;
+                            setBillToEdit(fresh);
+                          }}
                           onDeleteBill={handleDeleteBill}
                           lang={lang}
                         />
@@ -1829,6 +1961,21 @@ export default function App() {
           settings={settings}
           isOpen={isSuccessModalOpen}
           onClose={() => setIsSuccessModalOpen(false)}
+          onEditBill={(bill) => {
+            setIsSuccessModalOpen(false);
+            const fresh = bills.find((b) => b.id === bill.id) || bill;
+            setBillToEdit(fresh);
+          }}
+          lang={lang}
+        />
+
+        {/* 3b. Edit Bill Modal */}
+        <EditBillModal
+          bill={billToEdit}
+          products={products}
+          isOpen={Boolean(billToEdit)}
+          onClose={() => setBillToEdit(null)}
+          onSaveEditedBill={handleEditBill}
           lang={lang}
         />
 

@@ -76,6 +76,18 @@ export interface PaymentRecord {
   createdAt: string;
 }
 
+export interface BillEditChange {
+  field: string;
+  oldValue: string;
+  newValue: string;
+}
+
+export interface BillEditLog {
+  id: string;
+  editedAt: string;
+  changes: BillEditChange[];
+}
+
 export interface Bill {
   id: string;
   billNumber: string; // e.g. INV-2026-1001 or PAD-101
@@ -95,6 +107,9 @@ export interface Bill {
   isOldPadBill?: boolean; // True when bill is entered from an old physical pad/register
   noStockDeduction?: boolean; // True when bill should NOT deduct or restore inventory stock
   padNotes?: string; // Optional remark or old pad reference note
+  isEdited?: boolean; // True if bill has been edited after creation
+  lastEditedAt?: string; // ISO timestamp of latest edit
+  editHistory?: BillEditLog[]; // Log of old vs new values and edit timestamps
   createdAt: string;
   updatedAt?: string;
 }

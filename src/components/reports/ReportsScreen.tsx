@@ -49,6 +49,7 @@ import {
   ChevronDown,
   ChevronUp,
   ShoppingBag,
+  Edit3,
 } from 'lucide-react';
 
 interface ReportsScreenProps {
@@ -69,8 +70,10 @@ interface ReportsScreenProps {
     notes?: string;
     settleWithWaiver?: boolean;
     waiverDiscount?: number;
+    paymentDate?: string;
   }) => void;
   onViewBill?: (bill: Bill) => void;
+  onEditBill?: (bill: Bill) => void;
   onDeleteBill?: (billId: string) => void;
   lang: 'hi' | 'en';
 }
@@ -86,6 +89,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   onSettleUdhar,
   onRecordPartPayment,
   onViewBill,
+  onEditBill,
   onDeleteBill,
   lang,
 }) => {
@@ -1169,6 +1173,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                           {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
                                         </span>
                                       )}
+                                      {bill.isEdited && (
+                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase">
+                                          Edited
+                                        </span>
+                                      )}
                                       <span
                                         className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
                                           !isUdhar
@@ -1356,6 +1365,16 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                             <span>{lang === 'hi' ? 'चुकता' : 'Settle'}</span>
                                           </button>
                                         </>
+                                      )}
+                                      {onEditBill && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onEditBill(bill)}
+                                          className="p-1.5 rounded-lg text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 transition active:scale-95"
+                                          title={lang === 'hi' ? 'बिल एडिट करें' : 'Edit Bill'}
+                                        >
+                                          <Edit3 className="w-3.5 h-3.5" />
+                                        </button>
                                       )}
                                       <button
                                         type="button"
@@ -1628,6 +1647,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                               {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
                                             </span>
                                           )}
+                                          {bill.isEdited && (
+                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase">
+                                              Edited
+                                            </span>
+                                          )}
                                         </div>
                                         {bill.customerPhone && (
                                           <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
@@ -1763,6 +1787,17 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                           <CheckCircle className="w-3.5 h-3.5" />
                                           <span>{lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'}</span>
                                         </button>
+
+                                        {onEditBill && (
+                                          <button
+                                            type="button"
+                                            onClick={() => onEditBill(bill)}
+                                            className="p-1.5 rounded-lg text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 transition active:scale-95"
+                                            title={lang === 'hi' ? 'बिल एडिट करें' : 'Edit Bill'}
+                                          >
+                                            <Edit3 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
 
                                         <button
                                           type="button"

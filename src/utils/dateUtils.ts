@@ -40,3 +40,54 @@ export const formatDateGroupHeader = (dateKey: string, lang: 'hi' | 'en'): strin
   }
   return `${formatted} (${weekday})`;
 };
+
+export const getTodayDateInput = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+};
+
+export const isNotTodayDateInput = (dateKey: string | undefined | null): boolean => {
+  if (!dateKey) return false;
+  return dateKey !== getTodayDateInput();
+};
+
+export const formatShortDisplayDate = (dateKey: string): string => {
+  if (!dateKey) return '';
+  const parts = dateKey.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return dateKey;
+  const [y, m, d] = parts;
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return dt.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+export const dateInputToIso = (dateKey: string, referenceIso?: string): string => {
+  const todayKey = getTodayDateInput();
+  if (!dateKey) {
+    return referenceIso || new Date().toISOString();
+  }
+  if (referenceIso && getLocalDateKey(referenceIso) === dateKey) {
+    return referenceIso;
+  }
+  if (dateKey === todayKey && !referenceIso) {
+    return new Date().toISOString();
+  }
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const refDate = referenceIso ? new Date(referenceIso) : new Date();
+  const validRef = !isNaN(refDate.getTime()) ? refDate : new Date();
+  const combined = new Date(
+    y,
+    (m || 1) - 1,
+    d || 1,
+    validRef.getHours(),
+    validRef.getMinutes(),
+    validRef.getSeconds()
+  );
+  return isNaN(combined.getTime()) ? new Date().toISOString() : combined.toISOString();
+};
+

@@ -12,6 +12,9 @@ import {
   Copy,
   Check,
   QrCode,
+  Edit3,
+  History,
+  ArrowRight,
 } from 'lucide-react';
 
 interface BillSuccessModalProps {
@@ -19,6 +22,7 @@ interface BillSuccessModalProps {
   settings: ShopSettings;
   isOpen: boolean;
   onClose: () => void;
+  onEditBill?: (bill: Bill) => void;
   lang: 'hi' | 'en';
 }
 
@@ -27,10 +31,12 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
   settings,
   isOpen,
   onClose,
+  onEditBill,
   lang,
 }) => {
   const [showThermalPreview, setShowThermalPreview] = useState(false);
   const [showQrScanner, setShowQrScanner] = useState(false);
+  const [showEditHistory, setShowEditHistory] = useState(false);
   const [copied, setCopied] = useState(false);
 
   if (!isOpen || !bill) return null;
@@ -76,10 +82,15 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
           <div className="w-12 h-12 rounded-full bg-white text-emerald-600 flex items-center justify-center mx-auto mb-2 shadow-md">
             <CheckCircle className="w-7 h-7" />
           </div>
-          <span className="text-xs font-bold text-white/80 tracking-wide uppercase">
-            {bill.billNumber}
+          <span className="text-xs font-bold text-white/80 tracking-wide uppercase flex items-center justify-center gap-1.5 flex-wrap">
+            <span>{bill.billNumber}</span>
+            {bill.isEdited && (
+              <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                Edited
+              </span>
+            )}
             {(bill.isOldPadBill || bill.noStockDeduction) && (
-              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-black/25 text-amber-200 text-[10px]">
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-amber-200 text-[10px]">
                 {lang === 'hi' ? 'पैड बिल • No Stock Cut' : 'PAD BILL • NO STOCK CUT'}
               </span>
             )}
@@ -117,6 +128,16 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
             <div className="flex justify-between">
               <span className="text-slate-500 dark:text-slate-400">Customer:</span>
               <span className="font-bold text-slate-900 dark:text-white">{bill.customerName}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500 dark:text-slate-400">Bill Date:</span>
+              <span className="font-bold text-slate-800 dark:text-slate-200">
+                {new Date(bill.createdAt).toLocaleDateString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                })}
+              </span>
             </div>
             {bill.customerPhone && (
               <div className="flex justify-between">
@@ -243,6 +264,72 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
             </div>
           </div>
 
+          {/* EDIT LOG HISTORY (if bill has been edited) */}
+          {bill.isEdited && bill.editHistory && bill.editHistory.length > 0 && (
+            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 p-2.5 space-y-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setShowEditHistory(!showEditHistory)}
+                className="w-full flex items-center justify-between text-left"
+              >
+                <div className="flex items-center gap-1.5 font-black text-indigo-900 dark:text-indigo-200 text-[11px]">
+                  <History className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>
+                    {lang === 'hi'
+                      ? `Edited बिल लॉग (${bill.editHistory.length} बार एडिट हुआ)`
+                      : `Edited Bill Log (${bill.editHistory.length} edit${bill.editHistory.length > 1 ? 's' : ''})`}
+                  </span>
+                </div>
+                <span className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 underline">
+                  {showEditHistory
+                    ? lang === 'hi'
+                      ? 'छुपाएं'
+                      : 'Hide Log'
+                    : lang === 'hi'
+                    ? 'पुराना vs नया देखें'
+                    : 'View Old vs New'}
+                </span>
+              </button>
+
+              {showEditHistory && (
+                <div className="space-y-2 max-h-40 overflow-y-auto pt-1 border-t border-indigo-200/70 dark:border-indigo-800/70">
+                  {bill.editHistory.map((log) => (
+                    <div
+                      key={log.id}
+                      className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-900/60 space-y-1 text-[10px]"
+                    >
+                      <div className="font-black text-indigo-700 dark:text-indigo-300">
+                        {lang === 'hi' ? 'एडिट समय:' : 'Edit Time:'}{' '}
+                        {new Date(log.editedAt).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </div>
+                      {log.changes.map((c, i) => (
+                        <div
+                          key={i}
+                          className="flex flex-wrap items-center justify-between gap-1 text-slate-700 dark:text-slate-200"
+                        >
+                          <span className="font-extrabold">{c.field}:</span>
+                          <div className="flex items-center gap-1 font-bold">
+                            <span className="text-rose-500 line-through">{c.oldValue}</span>
+                            <ArrowRight className="w-3 h-3 text-slate-400" />
+                            <span className="text-emerald-700 dark:text-emerald-400 font-black">
+                              {c.newValue}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* UPI QR Code Scanner Card inside Bill Success Modal */}
           {shouldShowQr ? (
             <UpiQrScannerCard
@@ -270,6 +357,22 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
 
           {/* Action Buttons */}
           <div className="space-y-2">
+            {/* Edit Bill Button */}
+            {onEditBill && (
+              <button
+                type="button"
+                onClick={() => onEditBill(bill)}
+                className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-98 text-white rounded-xl font-black text-xs shadow-xs flex items-center justify-center gap-2 transition"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>
+                  {lang === 'hi'
+                    ? 'बिल एडिट करें (नाम, आइटम, भाव, तारीख)'
+                    : 'Edit Bill (Customer, Items, Price, Date)'}
+                </span>
+              </button>
+            )}
+
             {/* WhatsApp Share Button */}
             <button
               type="button"

@@ -1,7 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import { Bill, CustomerRecord, PaymentRecord, ShopSettings } from '../../types';
 import { getStoredCustomers, upsertCustomerInStorage } from '../../utils/storage';
-import { getLocalDateKey, formatDateGroupHeader } from '../../utils/dateUtils';
+import {
+  getLocalDateKey,
+  formatDateGroupHeader,
+  getTodayDateInput,
+  isNotTodayDateInput,
+  formatShortDisplayDate,
+  dateInputToIso,
+} from '../../utils/dateUtils';
 import { showToast } from '../common/ToastProvider';
 import {
   ArrowLeft,
@@ -26,6 +33,7 @@ import {
   Banknote,
   Smartphone,
   Clock,
+  Calendar,
 } from 'lucide-react';
 
 interface LedgerScreenProps {
@@ -42,8 +50,10 @@ interface LedgerScreenProps {
     notes?: string;
     settleWithWaiver?: boolean;
     waiverDiscount?: number;
+    paymentDate?: string;
   }) => void;
   onViewBill: (bill: Bill) => void;
+  onEditBill?: (bill: Bill) => void;
   onUpdateCustomerInBills?: (
     oldNormName: string,
     newName: string,
@@ -76,6 +86,7 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
   onSettleUdhar,
   onRecordPartPayment,
   onViewBill,
+  onEditBill,
   onUpdateCustomerInBills,
   lang,
 }) => {
@@ -106,6 +117,7 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
   const [collectBillId, setCollectBillId] = useState<string>('');
   const [collectNotes, setCollectNotes] = useState('');
   const [collectSettleWithWaiver, setCollectSettleWithWaiver] = useState(false);
+  const [collectDateKey, setCollectDateKey] = useState<string>(() => getTodayDateInput());
 
   // Date-wise Collapse state inside Customer Profile
   const [collapsedDates, setCollapsedDates] = useState<Record<string, boolean>>({});
@@ -395,12 +407,14 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
       notes: collectNotes.trim() || undefined,
       settleWithWaiver: collectSettleWithWaiver && shortfall > 0,
       waiverDiscount: collectSettleWithWaiver && shortfall > 0 ? shortfall : 0,
+      paymentDate: dateInputToIso(collectDateKey),
     });
 
     setCollectAmount('');
     setCollectNotes('');
     setCollectBillId('');
     setCollectSettleWithWaiver(false);
+    setCollectDateKey(getTodayDateInput());
     setShowCollectPanel(false);
   };
 
@@ -834,6 +848,41 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
                 </button>
               </div>
 
+              {/* Payment Date Picker at Top of Payment Collection Panel */}
+              <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[10.5px] font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                    <span>{lang === 'hi' ? 'पेमेंट तारीख (Payment Date):' : 'Payment Date:'}</span>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={collectDateKey}
+                      onChange={(e) => setCollectDateKey(e.target.value || getTodayDateInput())}
+                      className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    />
+                    {isNotTodayDateInput(collectDateKey) && (
+                      <button
+                        type="button"
+                        onClick={() => setCollectDateKey(getTodayDateInput())}
+                        className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200 text-[10px] font-black"
+                      >
+                        {lang === 'hi' ? 'आज (Today)' : 'Today'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {isNotTodayDateInput(collectDateKey) && (
+                  <div className="px-2 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[10px] font-black flex items-center gap-1.5">
+                    <Calendar className="w-3 h-3 text-amber-700 shrink-0" />
+                    <span>
+                      Payment Date: {formatShortDisplayDate(collectDateKey)} (Not Today)
+                    </span>
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300 block mb-1">
@@ -1189,6 +1238,11 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
                                     <span className="font-black text-xs text-slate-900 dark:text-white">
                                       #{bill.billNumber}
                                     </span>
+                                    {bill.isEdited && (
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 text-[9px] font-black uppercase">
+                                        Edited
+                                      </span>
+                                    )}
                                     <span
                                       className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
                                         isFullyPaid
@@ -1254,7 +1308,17 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
                               )}
 
                               {/* Actions on Bill */}
-                              <div className="flex items-center justify-end gap-2 pt-1">
+                              <div className="flex items-center justify-end gap-2 pt-1 flex-wrap">
+                                {onEditBill && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onEditBill(bill)}
+                                    className="px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-extrabold text-[11px] flex items-center gap-1 active:scale-95 transition"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>{lang === 'hi' ? 'एडिट' : 'Edit'}</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => onViewBill(bill)}

@@ -11,6 +11,12 @@ import {
   ShopSettings,
 } from '../../types';
 import { calculateItemTotal, decomposePieces, formatStock } from '../../utils/stockLogic';
+import {
+  getTodayDateInput,
+  isNotTodayDateInput,
+  formatShortDisplayDate,
+  dateInputToIso,
+} from '../../utils/dateUtils';
 import { getStoredBillingPresets, saveStoredBillingPresets } from '../../utils/storage';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import { getProductImages } from '../../utils/imageUtils';
@@ -1484,7 +1490,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       return;
     }
 
-    const nowIso = new Date().toISOString();
+    const billCreatedIso = dateInputToIso(padBillDate);
     const newBillId = generateUniqueId('bill');
     const finalCustomerName = customerName.trim() || 'Cash Customer';
     const totalCombinedDiscount = (discount || 0) + effectiveSmartWaiver;
@@ -1530,13 +1536,13 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 amount: grandTotal,
                 paymentMethod: settledCollectMethod,
                 notes: smartSettleLedgerNote,
-                date: nowIso,
-                createdAt: nowIso,
+                date: billCreatedIso,
+                createdAt: billCreatedIso,
               },
             ]
           : undefined,
       padNotes: smartSettleLedgerNote,
-      createdAt: nowIso,
+      createdAt: billCreatedIso,
     };
 
     onSaveBill(newBill);
@@ -1562,6 +1568,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setCustomerName('');
     setCustomerPhone('');
     setDiscount(0);
+    setPadBillDate(getTodayDateInput());
     setIsSmartSettleEnabled(false);
     setSmartSettleWaiver(0);
     setErrorMessage(null);
@@ -1677,6 +1684,42 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
             <BookOpen className="w-3.5 h-3.5" />
             <span>{lang === 'hi' ? 'पैड उधार (No Stock Cut)' : 'Old Pad Udhar (No Cut)'}</span>
           </button>
+        </div>
+
+        {/* BILL DATE PICKER (Visible at Top of Billing Screen; defaults to Today) */}
+        <div className="pt-1 border-t border-slate-100 dark:border-slate-700/70 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{lang === 'hi' ? 'बिल की तारीख (Bill Date):' : 'Bill Date:'}</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={padBillDate}
+                onChange={(e) => setPadBillDate(e.target.value || getTodayDateInput())}
+                className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+              />
+              {isNotTodayDateInput(padBillDate) && (
+                <button
+                  type="button"
+                  onClick={() => setPadBillDate(getTodayDateInput())}
+                  className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black"
+                >
+                  {lang === 'hi' ? 'आज (Today)' : 'Today'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isNotTodayDateInput(padBillDate) && (
+            <div className="px-2.5 py-1 rounded-lg bg-amber-100/90 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-black flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span>
+                Bill Date: {formatShortDisplayDate(padBillDate)} (Not Today)
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2813,6 +2856,41 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           <span>{lang === 'hi' ? 'और जोड़ें' : 'Add Items'}</span>
                         </button>
                       </div>
+                    </div>
+
+                    {/* Top Bill Date Picker Bar inside Full-Page Cart View */}
+                    <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>{lang === 'hi' ? 'बिल की तारीख (Bill Date):' : 'Bill Date:'}</span>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="date"
+                            value={padBillDate}
+                            onChange={(e) => setPadBillDate(e.target.value || getTodayDateInput())}
+                            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                          />
+                          {isNotTodayDateInput(padBillDate) && (
+                            <button
+                              type="button"
+                              onClick={() => setPadBillDate(getTodayDateInput())}
+                              className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-black"
+                            >
+                              {lang === 'hi' ? 'आज' : 'Today'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {isNotTodayDateInput(padBillDate) && (
+                        <div className="px-2.5 py-1 rounded-lg bg-amber-100/90 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[10px] font-black flex items-center gap-1.5">
+                          <Calendar className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
+                          <span>
+                            Bill Date: {formatShortDisplayDate(padBillDate)} (Not Today)
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Total Ladi & Category-wise Ladi Breakdown Bar + Quick Select All / Clear for Bulk Price Edit */}

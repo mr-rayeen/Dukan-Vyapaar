@@ -398,6 +398,11 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                                     <span className="font-black text-slate-900 dark:text-white text-xs">
                                       {bill.billNumber}
                                     </span>
+                                    {bill.isEdited && (
+                                      <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase">
+                                        Edited
+                                      </span>
+                                    )}
                                     {(bill.isOldPadBill || bill.noStockDeduction) && (
                                       <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                                         PAD BILL
@@ -537,6 +542,11 @@ export const CustomerLedgerModal: React.FC<CustomerLedgerModalProps> = ({
                                       <span className="font-black text-slate-900 dark:text-white text-xs">
                                         {bill.billNumber}
                                       </span>
+                                      {bill.isEdited && (
+                                        <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase">
+                                          Edited
+                                        </span>
+                                      )}
                                       {(bill.isOldPadBill || bill.noStockDeduction) && (
                                         <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
                                           PAD BILL
