@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Bill, Expense } from '../../types';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import { getLocalDateKey, formatDateGroupHeader } from '../../utils/dateUtils';
+import { getNetContraCashDelta, getStoredPaymentTransfers } from '../../utils/storage';
 import { InfoTooltipBubble } from '../common/InfoTooltipBubble';
 import {
   X,
@@ -221,8 +222,15 @@ export const StoreReportKhataDetailModal: React.FC<StoreReportKhataDetailModalPr
       expDay.expensesCount += 1;
     });
 
-    const totalCashReceived = directCashTotal + udharRecoveredCash;
-    const totalUpiReceived = directUpiTotal + udharRecoveredUpi;
+    const allTransfers = getStoredPaymentTransfers();
+    const scopedTransfers =
+      scope === 'all_time'
+        ? allTransfers
+        : allTransfers.filter((t) => isInThisMonth(t.createdAt));
+    const contraCashDelta = getNetContraCashDelta(scopedTransfers);
+
+    const totalCashReceived = directCashTotal + udharRecoveredCash + contraCashDelta;
+    const totalUpiReceived = directUpiTotal + udharRecoveredUpi - contraCashDelta;
     const totalUdharRecovered = udharRecoveredCash + udharRecoveredUpi;
     const totalMoneyCollected = totalCashReceived + totalUpiReceived;
     const netCollectionAfterExpenses = totalMoneyCollected - totalExpenses;

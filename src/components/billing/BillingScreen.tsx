@@ -1213,11 +1213,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     return Math.max(0, Math.round(subtotal - (discount || 0)));
   }, [subtotal, discount]);
 
-  // Effective Smart Settle waiver amount (e.g., ₹3 on a ₹293 bill -> ₹290 settled)
-  const effectiveSmartWaiver = useMemo(() => {
-    if (!isSmartSettleEnabled) return 0;
-    return Math.min(baseTotalBeforeSmartWaiver, Math.max(0, Math.round(smartSettleWaiver || 0)));
-  }, [isSmartSettleEnabled, smartSettleWaiver, baseTotalBeforeSmartWaiver]);
+  // Smart Settle disabled in Cart view
+  const effectiveSmartWaiver = 0;
 
   const grandTotal = useMemo(() => {
     return Math.max(0, baseTotalBeforeSmartWaiver - effectiveSmartWaiver);
@@ -2760,8 +2757,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                   className="fixed inset-0 z-50 w-full h-full bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
                 >
                   <div className="w-full max-w-3xl mx-auto h-full flex flex-col overflow-hidden bg-white dark:bg-slate-900">
-                    {/* Full-Page Cart Header */}
-                    <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
+                    {/* Full-Page Cart Header (Clean & Minimal) */}
+                    <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
                       <div className="flex items-center gap-2.5">
                         <button
                           type="button"
@@ -2771,60 +2768,33 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         >
                           <ChevronLeft className="w-5 h-5" />
                         </button>
-                        <div
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center ${
-                            isOldPadBill
-                              ? 'bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400'
-                              : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400'
-                          }`}
-                        >
-                          {isOldPadBill ? (
-                            <BookOpen className="w-4 h-4" />
-                          ) : (
-                            <ShoppingCart className="w-4 h-4" />
-                          )}
-                        </div>
-                        <div>
-                          <h3 className="font-black text-sm text-slate-900 dark:text-white">
-                            {isOldPadBill
-                              ? lang === 'hi'
-                                ? 'पैड उधार बिल कार्ट'
-                                : 'Old Pad Bill Cart'
-                              : lang === 'hi'
-                              ? 'बिल कार्ट (Bill Cart)'
-                              : 'Bill Cart'}
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-black text-base text-slate-900 dark:text-white">
+                            {lang === 'hi' ? 'बिल कार्ट' : 'Bill Cart'}
                           </h3>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
-                            {cart.length} {lang === 'hi' ? 'आइटम' : 'Items'} •{' '}
-                            <strong className="text-emerald-700 dark:text-emerald-400">
-                              {lang === 'hi'
-                                ? `कुल ${totalCartBilledLadi} लड़ी`
-                                : `Total ${totalCartBilledLadi} Ladi`}
-                              {cartSchemeFreeQty > 0
-                                ? ` (+${cartSchemeFreeQty} Free = ${totalCartOutLadi} Ladi)`
-                                : ''}
-                            </strong>
-                          </p>
+                          {cart.length > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-extrabold">
+                              {cart.length} {lang === 'hi' ? 'आइटम' : 'Items'}
+                            </span>
+                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        {cart.length > 0 && (
+                      {cart.length > 0 && (
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={handleSaveCurrentCartAsPreset}
-                            className="px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 hover:bg-violet-100 text-[10px] font-extrabold transition flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 hover:bg-violet-100 text-[11px] font-extrabold transition flex items-center gap-1"
                             title={
                               lang === 'hi'
                                 ? 'इस कार्ट को प्रीसेट के रूप में सेव करें'
                                 : 'Save current cart as a 1-click preset'
                             }
                           >
-                            <Layers className="w-3 h-3" />
-                            <span>{lang === 'hi' ? 'प्रीसेट सेव' : 'Save Preset'}</span>
+                            <Layers className="w-3.5 h-3.5" />
+                            <span>{lang === 'hi' ? 'प्रीसेट' : 'Preset'}</span>
                           </button>
-                        )}
-                        {cart.length > 0 && (
                           <button
                             type="button"
                             onClick={() => {
@@ -2842,80 +2812,43 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                 // ignore
                               }
                             }}
-                            className="px-2.5 py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-[11px] font-bold transition"
+                            className="px-2.5 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-[11px] font-extrabold transition"
                           >
                             {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setIsCartOpen(false)}
-                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 text-[11px] font-extrabold transition flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{lang === 'hi' ? 'और जोड़ें' : 'Add Items'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Top Bill Date Picker Bar inside Full-Page Cart View */}
-                    <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <span>{lang === 'hi' ? 'बिल की तारीख (Bill Date):' : 'Bill Date:'}</span>
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="date"
-                            value={padBillDate}
-                            onChange={(e) => setPadBillDate(e.target.value || getTodayDateInput())}
-                            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
-                          />
-                          {isNotTodayDateInput(padBillDate) && (
-                            <button
-                              type="button"
-                              onClick={() => setPadBillDate(getTodayDateInput())}
-                              className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-black"
-                            >
-                              {lang === 'hi' ? 'आज' : 'Today'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {isNotTodayDateInput(padBillDate) && (
-                        <div className="px-2.5 py-1 rounded-lg bg-amber-100/90 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[10px] font-black flex items-center gap-1.5">
-                          <Calendar className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
-                          <span>
-                            Bill Date: {formatShortDisplayDate(padBillDate)} (Not Today)
-                          </span>
                         </div>
                       )}
                     </div>
 
-                    {/* Total Ladi & Category-wise Ladi Breakdown Bar + Quick Select All / Clear for Bulk Price Edit */}
+                    {/* Sleek Total Ladi Summary & Category Bar */}
                     {cart.length > 0 && (
-                      <div className="px-3.5 py-2 bg-emerald-50/80 dark:bg-emerald-950/40 border-b border-emerald-200 dark:border-emerald-800/70 shrink-0 space-y-1.5">
+                      <div className="px-3.5 py-2 bg-emerald-50/70 dark:bg-emerald-950/30 border-b border-emerald-200/80 dark:border-emerald-800/60 shrink-0 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-extrabold text-slate-700 dark:text-slate-200">
-                            {lang === 'hi' ? '📦 कार्ट में कुल लड़ी:' : '📦 Total Cart Ladi:'}
+                            {lang === 'hi' ? 'कुल लड़ी:' : 'Total Ladi:'}
                           </span>
                           <div className="flex items-center gap-1.5">
-                            <span className="font-black text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700">
-                              {totalCartBoxes > 0 ? `${totalCartBoxes} Box + ` : ''}
-                              {totalCartLooseLadi} Ladi = {totalCartBilledLadi}{' '}
-                              {lang === 'hi' ? 'लड़ी (बिल)' : 'Ladi (Billed)'}
-                            </span>
-                            {cartSchemeFreeQty > 0 && (
-                              <span className="font-black text-[11px] text-orange-800 dark:text-orange-300 bg-orange-100 dark:bg-orange-950 px-2 py-0.5 rounded-lg border border-orange-300 dark:border-orange-700">
-                                +{cartSchemeFreeQty} Free = {totalCartOutLadi}{' '}
-                                {lang === 'hi' ? 'कुल लड़ी' : 'Total'}
+                            {cartSchemeFreeQty > 0 ? (
+                              <span className="font-black text-xs text-emerald-900 dark:text-emerald-200 bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700 shadow-2xs">
+                                {totalCartBilledLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}{' '}
+                                <span className="text-orange-600 dark:text-orange-400">
+                                  + {cartSchemeFreeQty} {lang === 'hi' ? 'फ्री' : 'Free'}
+                                </span>{' '}
+                                = {totalCartOutLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                              </span>
+                            ) : (
+                              <span className="font-black text-xs text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700 shadow-2xs">
+                                {totalCartBoxes > 0
+                                  ? `${totalCartBoxes} Box${
+                                      totalCartLooseLadi > 0 ? ` + ${totalCartLooseLadi} Ladi` : ''
+                                    } = ${totalCartBilledLadi} ${lang === 'hi' ? 'लड़ी' : 'Ladi'}`
+                                  : `${totalCartBilledLadi} ${lang === 'hi' ? 'लड़ी' : 'Ladi'}`}
                               </span>
                             )}
                           </div>
                         </div>
 
-                        {/* Category-wise Ladi Chips + Multi-Select Quick Controls */}
+                        {/* Category-wise Ladi Chips + Multi-Select Quick Controls (Select All only visible when >=1 item is selected) */}
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1 min-w-0">
                             {cartCategoryBreakdown.map((catInfo) => {
@@ -2963,31 +2896,33 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             })}
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (selectedBulkProductIds.length === cart.length) {
-                                  handleClearBulkSelection();
-                                } else {
-                                  handleSelectAllBulkProducts();
-                                }
-                              }}
-                              className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${
-                                selectedBulkProductIds.length === cart.length && cart.length > 0
-                                  ? 'bg-indigo-600 text-white border-indigo-600'
-                                  : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50'
-                              }`}
-                            >
-                              {selectedBulkProductIds.length === cart.length && cart.length > 0
-                                ? lang === 'hi'
-                                  ? 'चयन हटाएं'
-                                  : 'Clear All'
-                                : lang === 'hi'
-                                ? '☑️ सब चुनें'
-                                : '☑️ Select All'}
-                            </button>
-                          </div>
+                          {selectedBulkProductIds.length > 0 && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (selectedBulkProductIds.length === cart.length) {
+                                    handleClearBulkSelection();
+                                  } else {
+                                    handleSelectAllBulkProducts();
+                                  }
+                                }}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${
+                                  selectedBulkProductIds.length === cart.length && cart.length > 0
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50'
+                                }`}
+                              >
+                                {selectedBulkProductIds.length === cart.length && cart.length > 0
+                                  ? lang === 'hi'
+                                    ? 'चयन हटाएं'
+                                    : 'Clear All'
+                                  : lang === 'hi'
+                                  ? '☑️ सब चुनें'
+                                  : '☑️ Select All'}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -3410,7 +3345,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               </button>
                             </div>
 
-                            {(isCartSchemeOpen || cartSchemeFreeQty > 0) && (
+                            {isCartSchemeOpen && (
                               <div className="pt-2 border-t border-orange-200/80 dark:border-orange-800/60 space-y-2">
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
@@ -3533,48 +3468,6 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
                           {/* Compact Customer & Payment Details */}
                           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2.5 bg-slate-50/40 dark:bg-slate-800/30">
-                            {/* 1-Tap Old Pad Bill Toggle right inside Cart Drawer */}
-                            <button
-                              type="button"
-                              onClick={() => handleToggleOldPadMode(!isOldPadBill)}
-                              className={`w-full p-2 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
-                                isOldPadBill
-                                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200'
-                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <BookOpen
-                                  className={`w-4 h-4 shrink-0 ${
-                                    isOldPadBill ? 'text-amber-600' : 'text-slate-400'
-                                  }`}
-                                />
-                                <div className="min-w-0">
-                                  <div className="text-[11px] font-extrabold truncate">
-                                    {lang === 'hi'
-                                      ? 'पुराना पैड उधार बिल (स्टॉक न काटें)'
-                                      : 'Old Pad Udhar Bill (Do Not Cut Stock)'}
-                                  </div>
-                                  <div className="text-[9px] text-slate-500 dark:text-slate-400 truncate">
-                                    {lang === 'hi'
-                                      ? 'पहले बिक चुके माल का सिर्फ उधार पेमेंट ट्रैक करें'
-                                      : 'Track udhar payment for already sold pad items'}
-                                  </div>
-                                </div>
-                              </div>
-                              <div
-                                className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
-                                  isOldPadBill ? 'bg-amber-600' : 'bg-slate-300 dark:bg-slate-700'
-                                }`}
-                              >
-                                <div
-                                  className={`w-4 h-4 rounded-full bg-white transition-transform ${
-                                    isOldPadBill ? 'translate-x-4' : 'translate-x-0'
-                                  }`}
-                                />
-                              </div>
-                            </button>
-
                             <div className="grid grid-cols-2 gap-2">
                               <CustomerNameAutocomplete
                                 value={customerName}
@@ -3641,77 +3534,43 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <div className="space-y-2">
-                                <div className="grid grid-cols-3 gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setPaymentMethod('cash')}
-                                    className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                      paymentMethod === 'cash'
-                                        ? 'bg-emerald-600 text-white'
-                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                    }`}
-                                  >
-                                    <Banknote className="w-3.5 h-3.5" />
-                                    <span>{lang === 'hi' ? 'नकद' : 'Cash'}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setPaymentMethod('upi');
-                                      setShowCartUpiQr(true);
-                                    }}
-                                    className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                      paymentMethod === 'upi'
-                                        ? 'bg-blue-600 text-white'
-                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                    }`}
-                                  >
-                                    <Smartphone className="w-3.5 h-3.5" />
-                                    <span>UPI (QR)</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPaymentMethod('udhar')}
-                                    className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                                      paymentMethod === 'udhar'
-                                        ? 'bg-amber-600 text-white'
-                                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                    }`}
-                                  >
-                                    <CreditCard className="w-3.5 h-3.5" />
-                                    <span>{lang === 'hi' ? 'उधार' : 'Udhar'}</span>
-                                  </button>
-                                </div>
-
-                                {/* Direct Scan & Pay UPI QR Card during Billing inside Cart Drawer */}
-                                {paymentMethod === 'upi' || showCartUpiQr ? (
-                                  <UpiQrScannerCard
-                                    settings={settings}
-                                    amount={grandTotal}
-                                    billNumber={currentBillNumber}
-                                    lang={lang}
-                                    compact
-                                    onClose={
-                                      paymentMethod !== 'upi'
-                                        ? () => setShowCartUpiQr(false)
-                                        : undefined
-                                    }
-                                  />
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowCartUpiQr(true)}
-                                    className="w-full py-1.5 px-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[11px] font-extrabold flex items-center justify-center gap-1.5 hover:bg-blue-100 transition"
-                                  >
-                                    <QrCode className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                                    <span>
-                                      {lang === 'hi'
-                                        ? 'UPI QR कोड दिखाएं (ग्राहक से स्कैन कराएं)'
-                                        : 'Show UPI QR Code (Customer Scan & Pay)'}
-                                    </span>
-                                  </button>
-                                )}
+                              <div className="grid grid-cols-3 gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentMethod('cash')}
+                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                    paymentMethod === 'cash'
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <Banknote className="w-3.5 h-3.5" />
+                                  <span>{lang === 'hi' ? 'नकद' : 'Cash'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentMethod('upi')}
+                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                    paymentMethod === 'upi'
+                                      ? 'bg-blue-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <Smartphone className="w-3.5 h-3.5" />
+                                  <span>UPI</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPaymentMethod('udhar')}
+                                  className={`py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                                    paymentMethod === 'udhar'
+                                      ? 'bg-amber-600 text-white'
+                                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  <CreditCard className="w-3.5 h-3.5" />
+                                  <span>{lang === 'hi' ? 'उधार' : 'Udhar'}</span>
+                                </button>
                               </div>
                             )}
                           </div>
@@ -3772,199 +3631,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       )}
                     </AnimatePresence>
 
-                    {/* Sticky Drawer Footer: Smart Settle Toggle, Discount, Grand Total & Save Bill Button */}
+                    {/* Sticky Drawer Footer: Discount, Grand Total & Save Bill Button */}
                     {cart.length > 0 && (
                       <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-2.5 shrink-0">
-                        {/* SMART SETTLE TOGGLE CARD (e.g. 293 -> 290, ₹3 waiver, marks bill 100% Fully Paid in Ledger with ₹0 balance due!) */}
-                        <div
-                          className={`rounded-xl border p-2.5 transition space-y-2 ${
-                            isSmartSettleEnabled
-                              ? 'bg-teal-50/90 dark:bg-teal-950/40 border-teal-400 dark:border-teal-600'
-                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextState = !isSmartSettleEnabled;
-                                setIsSmartSettleEnabled(nextState);
-                                if (nextState && smartSettleWaiver === 0) {
-                                  const autoRem =
-                                    baseTotalBeforeSmartWaiver > 10
-                                      ? baseTotalBeforeSmartWaiver % 10
-                                      : 0;
-                                  setSmartSettleWaiver(autoRem);
-                                }
-                              }}
-                              className="flex items-center gap-2 text-left flex-1 min-w-0"
-                            >
-                              <div
-                                className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                  isSmartSettleEnabled
-                                    ? 'bg-teal-600 text-white'
-                                    : 'bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300'
-                                }`}
-                              >
-                                <Sparkles className="w-3.5 h-3.5" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
-                                  <span>
-                                    {lang === 'hi'
-                                      ? 'Smart Settle (छुट्टा / राउंड-ऑफ सेटल)'
-                                      : 'Smart Settle (Chutta Waiver Settle)'}
-                                  </span>
-                                  {isSmartSettleEnabled && effectiveSmartWaiver > 0 && (
-                                    <span className="px-1.5 py-0.2 rounded bg-teal-600 text-white text-[9.5px] font-black">
-                                      -₹{effectiveSmartWaiver} Waiver
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                                  {isSmartSettleEnabled
-                                    ? lang === 'hi'
-                                      ? `बिल ₹${baseTotalBeforeSmartWaiver} ➔ ₹${grandTotal} में पूर्ण चुकता (लेजर बकाया ₹0)`
-                                      : `Bill ₹${baseTotalBeforeSmartWaiver} ➔ Settled at ₹${grandTotal} (Ledger Due ₹0)`
-                                    : lang === 'hi'
-                                    ? `जैसे ₹293 को ₹290 में सेटल करें (₹3 छूट नोट के साथ बकाया ₹0)`
-                                    : `e.g. Settle ₹293 at ₹290 (₹3 waiver note & ₹0 due in ledger)`}
-                                </p>
-                              </div>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextState = !isSmartSettleEnabled;
-                                setIsSmartSettleEnabled(nextState);
-                                if (nextState && smartSettleWaiver === 0) {
-                                  const autoRem =
-                                    baseTotalBeforeSmartWaiver > 10
-                                      ? baseTotalBeforeSmartWaiver % 10
-                                      : 0;
-                                  setSmartSettleWaiver(autoRem);
-                                }
-                              }}
-                              className={`w-10 h-5.5 rounded-full p-0.5 transition-colors shrink-0 ${
-                                isSmartSettleEnabled
-                                  ? 'bg-teal-600'
-                                  : 'bg-slate-300 dark:bg-slate-700'
-                              }`}
-                            >
-                              <div
-                                className={`w-4.5 h-4.5 rounded-full bg-white transition-transform ${
-                                  isSmartSettleEnabled ? 'translate-x-4.5' : 'translate-x-0'
-                                }`}
-                              />
-                            </button>
-                          </div>
-
-                          {isSmartSettleEnabled && (
-                            <div className="pt-2 border-t border-teal-200/80 dark:border-teal-800/60 space-y-2">
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label className="text-[10px] font-extrabold text-teal-900 dark:text-teal-200 block mb-0.5">
-                                    {lang === 'hi'
-                                      ? 'छुट्टा छूट / Waiver (₹)'
-                                      : 'Adjustment / Waiver (₹)'}
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={baseTotalBeforeSmartWaiver}
-                                    value={smartSettleWaiver === 0 ? '' : smartSettleWaiver}
-                                    placeholder="0"
-                                    onChange={(e) =>
-                                      setSmartSettleWaiver(
-                                        Math.min(
-                                          baseTotalBeforeSmartWaiver,
-                                          Math.max(0, parseInt(e.target.value) || 0)
-                                        )
-                                      )
-                                    }
-                                    className="w-full bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 rounded-lg px-2.5 py-1 text-xs font-black text-teal-800 dark:text-teal-300 focus:outline-none focus:border-teal-600"
-                                  />
-                                </div>
-
-                                <div>
-                                  <label className="text-[10px] font-extrabold text-slate-700 dark:text-slate-300 block mb-0.5">
-                                    {lang === 'hi'
-                                      ? 'ग्राहक से प्राप्त सेटल ₹'
-                                      : 'Customer Pays Settled ₹'}
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    max={baseTotalBeforeSmartWaiver}
-                                    value={grandTotal === 0 ? '' : grandTotal}
-                                    placeholder={String(baseTotalBeforeSmartWaiver)}
-                                    onChange={(e) => {
-                                      const targetPay = Math.min(
-                                        baseTotalBeforeSmartWaiver,
-                                        Math.max(0, parseInt(e.target.value) || 0)
-                                      );
-                                      setSmartSettleWaiver(
-                                        Math.max(0, baseTotalBeforeSmartWaiver - targetPay)
-                                      );
-                                    }}
-                                    className="w-full bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-700 rounded-lg px-2.5 py-1 text-xs font-black text-emerald-700 dark:text-emerald-300 focus:outline-none focus:border-emerald-600"
-                                  />
-                                </div>
-                              </div>
-
-                              {/* Quick 1-Tap Waiver Adjustment Pills */}
-                              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                                {baseTotalBeforeSmartWaiver > 10 &&
-                                  baseTotalBeforeSmartWaiver % 10 !== 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setSmartSettleWaiver(baseTotalBeforeSmartWaiver % 10)
-                                      }
-                                      className={`px-2 py-0.5 rounded-md text-[10px] font-black border shrink-0 transition ${
-                                        smartSettleWaiver === baseTotalBeforeSmartWaiver % 10
-                                          ? 'bg-teal-600 text-white border-teal-600'
-                                          : 'bg-white dark:bg-slate-900 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-700'
-                                      }`}
-                                    >
-                                      {lang === 'hi'
-                                        ? `✨ ₹${Math.floor(baseTotalBeforeSmartWaiver / 10) * 10} सेटल (-₹${baseTotalBeforeSmartWaiver % 10})`
-                                        : `✨ Settle ₹${Math.floor(baseTotalBeforeSmartWaiver / 10) * 10} (-₹${baseTotalBeforeSmartWaiver % 10})`}
-                                    </button>
-                                  )}
-                                {[1, 2, 3, 5, 10].map((wVal) => (
-                                  <button
-                                    key={wVal}
-                                    type="button"
-                                    onClick={() => setSmartSettleWaiver(wVal)}
-                                    className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border shrink-0 transition ${
-                                      smartSettleWaiver === wVal
-                                        ? 'bg-teal-600 text-white border-teal-600'
-                                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                    }`}
-                                  >
-                                    -₹{wVal}
-                                  </button>
-                                ))}
-                              </div>
-
-                              <div className="text-[10px] font-bold text-teal-900 dark:text-teal-200 bg-teal-100/70 dark:bg-teal-900/40 px-2.5 py-1 rounded-lg flex items-center justify-between">
-                                <span>
-                                  {lang === 'hi'
-                                    ? `✅ लेजर में पूर्ण चुकता (Paid) • बकाया: ₹0`
-                                    : `✅ Marked Fully Paid in Ledger • Due: ₹0`}
-                                </span>
-                                <span className="font-black">
-                                  {lang === 'hi'
-                                    ? `नोट: ₹${effectiveSmartWaiver} छूट`
-                                    : `Note: ₹${effectiveSmartWaiver} Waiver`}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-1.5">
                             <span className="text-slate-500 dark:text-slate-400 font-semibold">
@@ -3991,11 +3660,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
                           <div className="text-right">
                             <span className="text-[10px] text-slate-400 font-bold uppercase block">
-                              {isSmartSettleEnabled && effectiveSmartWaiver > 0
-                                ? lang === 'hi'
-                                  ? `Smart Settle (₹${baseTotalBeforeSmartWaiver} - ₹${effectiveSmartWaiver})`
-                                  : `Smart Settle (₹${baseTotalBeforeSmartWaiver} - ₹${effectiveSmartWaiver})`
-                                : isOldPadBill && parsedAlreadyPaid > 0
+                              {isOldPadBill && parsedAlreadyPaid > 0
                                 ? lang === 'hi'
                                   ? `कुल ₹${grandTotal} • बाकी उधार`
                                   : `Total ₹${grandTotal} • Net Due`
@@ -4009,7 +3674,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             </span>
                             <span className="text-lg font-black text-slate-900 dark:text-white">
                               ₹
-                              {(isOldPadBill && !isSmartSettleEnabled
+                              {(isOldPadBill
                                 ? Math.max(0, grandTotal - parsedAlreadyPaid)
                                 : grandTotal
                               ).toLocaleString('en-IN')}
@@ -4030,9 +3695,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           onClick={handleSubmitBill}
                           className={`w-full py-3 rounded-xl font-black text-xs shadow-md flex items-center justify-center gap-1.5 transition active:scale-98 ${
                             stockValidation.isValid && cart.length > 0
-                              ? isSmartSettleEnabled
-                                ? 'bg-teal-600 hover:bg-teal-500 text-white'
-                                : isOldPadBill
+                              ? isOldPadBill
                                 ? 'bg-amber-600 hover:bg-amber-500 text-white'
                                 : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                               : 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed'
@@ -4044,15 +3707,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             <Sparkles className="w-4 h-4" />
                           )}
                           <span>
-                            {isSmartSettleEnabled
-                              ? lang === 'hi'
-                                ? `Smart Settle बिल सेव करें (Paid • बकाया ₹0) • ₹${grandTotal.toLocaleString(
-                                    'en-IN'
-                                  )}`
-                                : `Save Smart Settled Bill (Paid • Due ₹0) • ₹${grandTotal.toLocaleString(
-                                    'en-IN'
-                                  )}`
-                              : isOldPadBill
+                            {isOldPadBill
                               ? lang === 'hi'
                                 ? `पैड उधार बिल सेव करें (No Stock Cut) • ₹${Math.max(
                                     0,

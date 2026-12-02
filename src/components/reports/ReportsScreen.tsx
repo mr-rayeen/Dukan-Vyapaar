@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bill, Expense, PaymentRecord, Product, ShopSettings } from '../../types';
+import { Bill, Expense, PaymentRecord, PaymentTransferRecord, Product, ShopSettings } from '../../types';
 import { decomposePieces } from '../../utils/stockLogic';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { getNetContraCashDelta } from '../../utils/storage';
 import {
   Calendar,
   CreditCard,
@@ -42,6 +43,7 @@ import {
   User,
   History,
   ArrowDownRight,
+  ArrowLeftRight,
   BookOpen,
   FileText,
   Search,
@@ -75,6 +77,22 @@ interface ReportsScreenProps {
   onViewBill?: (bill: Bill) => void;
   onEditBill?: (bill: Bill) => void;
   onDeleteBill?: (billId: string) => void;
+  paymentTransfers?: PaymentTransferRecord[];
+  onSwitchPaymentMode?: (params: {
+    billId: string;
+    paymentId?: string;
+    fromMode: 'cash' | 'upi';
+    toMode: 'cash' | 'upi';
+    amount: number;
+    isUdharRecovery: boolean;
+  }) => void;
+  onCreateBalanceTransfer?: (params: {
+    fromMode: 'cash' | 'upi';
+    toMode: 'cash' | 'upi';
+    amount: number;
+    notes?: string;
+  }) => void;
+  onUndoPaymentTransfer?: (transferId: string) => void;
   lang: 'hi' | 'en';
 }
 
@@ -91,6 +109,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
   onViewBill,
   onEditBill,
   onDeleteBill,
+  paymentTransfers = [],
+  onSwitchPaymentMode,
+  onCreateBalanceTransfer,
+  onUndoPaymentTransfer,
   lang,
 }) => {
   const normalizeTab = (
@@ -172,8 +194,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
   const directBillsPaidTotal = directCashBillsTotal + directUpiBillsTotal;
 
-  const cashSales = directCashBillsTotal + partPaymentsCash;
-  const upiSales = directUpiBillsTotal + partPaymentsUpi;
+  const netContraCashDelta = getNetContraCashDelta(paymentTransfers);
+  const cashSales = directCashBillsTotal + partPaymentsCash + netContraCashDelta;
+  const upiSales = directUpiBillsTotal + partPaymentsUpi - netContraCashDelta;
 
   // True Pending Udhar (Total billed minus all part payments received)
   const udharTotal = bills
@@ -248,16 +271,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       .filter((e) => isSameMonth(e.date || e.createdAt))
       .reduce((acc, e) => acc + e.amount, 0);
 
+    const monthContraCashDelta = getNetContraCashDelta(paymentTransfers, (t) =>
+      isSameMonth(t.createdAt)
+    );
+
     return {
       monthNameHi,
       monthNameEn,
       billsCount: monthBills.length,
       totalSales: monthSales,
-      cashSales: monthDirectCash + monthUdharCash,
-      upiSales: monthDirectUpi + monthUdharUpi,
+      cashSales: monthDirectCash + monthUdharCash + monthContraCashDelta,
+      upiSales: monthDirectUpi + monthUdharUpi - monthContraCashDelta,
       expenseAmount: monthExpenses,
     };
-  }, [bills, expenses]);
+  }, [bills, expenses, paymentTransfers]);
 
   // Udhar / Khata Bills
   const outstandingBills = useMemo(() => {
@@ -823,7 +850,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <div className="text-sm font-black text-emerald-950 dark:text-white mt-0.5">
                 ₹{cashSales.toLocaleString('en-IN')}
               </div>
-              <span className="text-[8px] font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5 group-hover:underline">
+              <span className="text-[8px] font-bold text-emerald-700 dark:text-emerald-400 block mt-0.5 group-hover:underline">
                 {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
               </span>
             </button>
@@ -839,7 +866,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <div className="text-sm font-black text-blue-950 dark:text-white mt-0.5">
                 ₹{upiSales.toLocaleString('en-IN')}
               </div>
-              <span className="text-[8px] font-bold text-blue-600 dark:text-blue-400 block mt-0.5 group-hover:underline">
+              <span className="text-[8px] font-bold text-blue-700 dark:text-blue-400 block mt-0.5 group-hover:underline">
                 {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
               </span>
             </button>
@@ -1316,101 +1343,106 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                     </div>
                                   </div>
                                 ) : (
-                                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs gap-1.5 flex-wrap">
-                                    <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium truncate max-w-[140px]">
-                                      {bill.items
-                                        .map((i) => {
-                                          let qty = '';
-                                          if (i.cartonQty > 0 && i.pieceQty > 0) {
-                                            qty = `${i.cartonQty} Box + ${i.pieceQty} Ladi`;
-                                          } else if (i.cartonQty > 0) {
-                                            qty = `${i.cartonQty} Box`;
-                                          } else {
-                                            qty = `${i.pieceQty} Ladi`;
-                                          }
-                                          return `${qty} ${i.productName}`;
-                                        })
-                                        .join(', ')}
-                                    </span>
+                                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+                                    {/* Row 1: Items Summary on left + Utility Icon Buttons neatly inside right edge */}
+                                    <div className="flex items-center justify-between gap-2 min-w-0">
+                                      <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium truncate min-w-0 flex-1">
+                                        {bill.items
+                                          .map((i) => {
+                                            let qty = '';
+                                            if (i.cartonQty > 0 && i.pieceQty > 0) {
+                                              qty = `${i.cartonQty} Box + ${i.pieceQty} Ladi`;
+                                            } else if (i.cartonQty > 0) {
+                                              qty = `${i.cartonQty} Box`;
+                                            } else {
+                                              qty = `${i.pieceQty} Ladi`;
+                                            }
+                                            return `${qty} ${i.productName}`;
+                                          })
+                                          .join(', ')}
+                                      </span>
 
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      {isUdhar && !isFullyPaid && (
-                                        <>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {onEditBill && (
                                           <button
                                             type="button"
-                                            onClick={() =>
-                                              setActivePaymentTarget({
-                                                bill,
-                                                customerName: bill.customerName,
-                                                customerPhone: bill.customerPhone,
-                                              })
-                                            }
-                                            className="px-2 py-1 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-lg text-[10px] font-black shadow-xs flex items-center gap-1 transition"
-                                            title={
-                                              lang === 'hi'
-                                                ? 'पार्ट पेमेंट जमा करें'
-                                                : 'Record Part Payment'
-                                            }
+                                            onClick={() => onEditBill(bill)}
+                                            className="p-1.5 rounded-lg text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 transition active:scale-95"
+                                            title={lang === 'hi' ? 'बिल एडिट करें' : 'Edit Bill'}
                                           >
-                                            <Wallet className="w-3 h-3" />
-                                            <span>{lang === 'hi' ? 'किश्त / छूट' : 'Part / Waiver'}</span>
+                                            <Edit3 className="w-3.5 h-3.5" />
                                           </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => onViewBill && onViewBill(bill)}
+                                          className="p-1.5 rounded-lg text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 transition active:scale-95"
+                                          title="View / Print Bill"
+                                        >
+                                          <FileText className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => shareViaWhatsApp(bill, settings)}
+                                          className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 hover:bg-emerald-100 transition active:scale-95"
+                                          title="WhatsApp"
+                                        >
+                                          <Share2 className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => generateBillPDF(bill, settings)}
+                                          className="p-1.5 rounded-lg text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950 hover:bg-blue-100 transition active:scale-95"
+                                          title="PDF"
+                                        >
+                                          <Download className="w-3.5 h-3.5" />
+                                        </button>
+                                        {onDeleteBill && (
                                           <button
                                             type="button"
-                                            onClick={() => onSettleUdhar(bill.id)}
-                                            className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-[10px] font-black shadow-xs flex items-center gap-1 transition"
-                                            title={lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'}
+                                            onClick={() => setDeletingBillId(bill.id)}
+                                            className="p-1.5 rounded-lg text-rose-600 bg-rose-50 dark:bg-rose-950 hover:bg-rose-100 transition active:scale-95"
+                                            title={lang === 'hi' ? 'गलत बिल हटाएं' : 'Delete Bill'}
                                           >
-                                            <CheckCircle className="w-3 h-3" />
-                                            <span>{lang === 'hi' ? 'चुकता' : 'Settle'}</span>
+                                            <Trash2 className="w-3.5 h-3.5" />
                                           </button>
-                                        </>
-                                      )}
-                                      {onEditBill && (
-                                        <button
-                                          type="button"
-                                          onClick={() => onEditBill(bill)}
-                                          className="p-1.5 rounded-lg text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950 hover:bg-indigo-100 transition active:scale-95"
-                                          title={lang === 'hi' ? 'बिल एडिट करें' : 'Edit Bill'}
-                                        >
-                                          <Edit3 className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => onViewBill && onViewBill(bill)}
-                                        className="p-1.5 rounded-lg text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 transition active:scale-95"
-                                        title="View / Print Bill"
-                                      >
-                                        <FileText className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => shareViaWhatsApp(bill, settings)}
-                                        className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 hover:bg-emerald-100 transition active:scale-95"
-                                        title="WhatsApp"
-                                      >
-                                        <Share2 className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => generateBillPDF(bill, settings)}
-                                        className="p-1.5 rounded-lg text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950 hover:bg-blue-100 transition active:scale-95"
-                                        title="PDF"
-                                      >
-                                        <Download className="w-3.5 h-3.5" />
-                                      </button>
-                                      {onDeleteBill && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setDeletingBillId(bill.id)}
-                                          className="p-1.5 rounded-lg text-rose-600 bg-rose-50 dark:bg-rose-950 hover:bg-rose-100 transition active:scale-95"
-                                          title={lang === 'hi' ? 'गलत बिल हटाएं' : 'Delete Bill'}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
-                                      )}
+                                        )}
+                                      </div>
                                     </div>
+
+                                    {/* Row 2: Dedicated 2-Column Action Bar for Pending Udhar Bills (Zero Overflow!) */}
+                                    {isUdhar && !isFullyPaid && (
+                                      <div className="grid grid-cols-2 gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setActivePaymentTarget({
+                                              bill,
+                                              customerName: bill.customerName,
+                                              customerPhone: bill.customerPhone,
+                                            })
+                                          }
+                                          className="py-1.5 px-2.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-lg text-[11px] font-black shadow-xs flex items-center justify-center gap-1.5 transition"
+                                          title={
+                                            lang === 'hi'
+                                              ? 'पार्ट पेमेंट जमा करें'
+                                              : 'Record Part Payment'
+                                          }
+                                        >
+                                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                                          <span>{lang === 'hi' ? 'किश्त / छूट' : 'Part / Waiver'}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => onSettleUdhar(bill.id)}
+                                          className="py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-[11px] font-black shadow-xs flex items-center justify-center gap-1.5 transition"
+                                          title={lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'}
+                                        >
+                                          <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                                          <span>{lang === 'hi' ? 'पूर्ण चुकता' : 'Settle'}</span>
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -1749,77 +1781,85 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                         </div>
                                       </div>
                                     ) : (
-                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1.5 flex-wrap">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setSelectedLedgerCustomer({
-                                              name: bill.customerName,
-                                              phone: bill.customerPhone,
-                                            })
-                                          }
-                                          className="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-bold flex items-center gap-1 transition active:scale-95"
-                                        >
-                                          <BookOpen className="w-3.5 h-3.5 text-teal-600" />
-                                          <span>{lang === 'hi' ? 'खाता लेजर' : 'Ledger'}</span>
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setActivePaymentTarget({
-                                              bill,
-                                              customerName: bill.customerName,
-                                              customerPhone: bill.customerPhone,
-                                            })
-                                          }
-                                          className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-lg text-xs font-black shadow-xs flex items-center gap-1 transition"
-                                        >
-                                          <Wallet className="w-3.5 h-3.5" />
-                                          <span>{lang === 'hi' ? 'किश्त / छूट सेटल' : 'Part / Waiver'}</span>
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() => onSettleUdhar(bill.id)}
-                                          className="flex-1 min-w-[100px] py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-xs font-black shadow-xs flex items-center justify-center gap-1 transition"
-                                        >
-                                          <CheckCircle className="w-3.5 h-3.5" />
-                                          <span>{lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'}</span>
-                                        </button>
-
-                                        {onEditBill && (
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                                        {/* Row 1: Primary Udhar Settlement Actions */}
+                                        <div className="grid grid-cols-2 gap-1.5">
                                           <button
                                             type="button"
-                                            onClick={() => onEditBill(bill)}
-                                            className="p-1.5 rounded-lg text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 transition active:scale-95"
-                                            title={lang === 'hi' ? 'बिल एडिट करें' : 'Edit Bill'}
-                                          >
-                                            <Edit3 className="w-3.5 h-3.5" />
-                                          </button>
-                                        )}
-
-                                        <button
-                                          type="button"
-                                          onClick={() => shareViaWhatsApp(bill, settings)}
-                                          className="p-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 transition active:scale-95"
-                                          title="WhatsApp"
-                                        >
-                                          <Share2 className="w-3.5 h-3.5" />
-                                        </button>
-
-                                        {onDeleteBill && (
-                                          <button
-                                            type="button"
-                                            onClick={() => setDeletingBillId(bill.id)}
-                                            className="p-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 dark:border-rose-900 rounded-lg transition active:scale-95"
-                                            title={
-                                              lang === 'hi' ? 'उधार बिल हटाएं' : 'Delete Udhar Bill'
+                                            onClick={() =>
+                                              setActivePaymentTarget({
+                                                bill,
+                                                customerName: bill.customerName,
+                                                customerPhone: bill.customerPhone,
+                                              })
                                             }
+                                            className="py-1.5 px-2.5 bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 rounded-lg text-xs font-black shadow-xs flex items-center justify-center gap-1 transition"
                                           >
-                                            <Trash2 className="w-3.5 h-3.5" />
+                                            <Wallet className="w-3.5 h-3.5 shrink-0" />
+                                            <span>{lang === 'hi' ? 'किश्त / छूट सेटल' : 'Part / Waiver'}</span>
                                           </button>
-                                        )}
+
+                                          <button
+                                            type="button"
+                                            onClick={() => onSettleUdhar(bill.id)}
+                                            className="py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-xs font-black shadow-xs flex items-center justify-center gap-1 transition"
+                                          >
+                                            <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                                            <span>{lang === 'hi' ? 'पूर्ण चुकता' : 'Full Settle'}</span>
+                                          </button>
+                                        </div>
+
+                                        {/* Row 2: Customer Ledger + Utility Icon Buttons */}
+                                        <div className="flex items-center justify-between gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setSelectedLedgerCustomer({
+                                                name: bill.customerName,
+                                                phone: bill.customerPhone,
+                                              })
+                                            }
+                                            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-bold flex items-center gap-1 transition active:scale-95"
+                                          >
+                                            <BookOpen className="w-3.5 h-3.5 text-teal-600" />
+                                            <span>{lang === 'hi' ? 'खाता लेजर' : 'Ledger'}</span>
+                                          </button>
+
+                                          <div className="flex items-center gap-1.5 shrink-0">
+                                            {onEditBill && (
+                                              <button
+                                                type="button"
+                                                onClick={() => onEditBill(bill)}
+                                                className="p-1.5 rounded-lg text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 transition active:scale-95"
+                                                title={lang === 'hi' ? 'बिल एडिट करें' : 'Edit Bill'}
+                                              >
+                                                <Edit3 className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+
+                                            <button
+                                              type="button"
+                                              onClick={() => shareViaWhatsApp(bill, settings)}
+                                              className="p-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 transition active:scale-95"
+                                              title="WhatsApp"
+                                            >
+                                              <Share2 className="w-3.5 h-3.5" />
+                                            </button>
+
+                                            {onDeleteBill && (
+                                              <button
+                                                type="button"
+                                                onClick={() => setDeletingBillId(bill.id)}
+                                                className="p-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 dark:border-rose-900 rounded-lg transition active:scale-95"
+                                                title={
+                                                  lang === 'hi' ? 'उधार बिल हटाएं' : 'Delete Udhar Bill'
+                                                }
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
                                       </div>
                                     )}
                                   </div>
@@ -2105,6 +2145,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             // 2. Build flat list of all received payments (BOTH Direct Cash/UPI Bills AND Udhar/Old Pad Udhar recoveries)
             interface ReceivedPaymentItem {
               id: string;
+              paymentId?: string;
               billId?: string;
               billNumber: string;
               customerName: string;
@@ -2170,6 +2211,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
                   allReceivedPayments.push({
                     id: p.id || `pay-${b.id}-${pIdx}`,
+                    paymentId: p.id,
                     billId: p.billId || b.id,
                     billNumber: p.billNumber || b.billNumber,
                     customerName: p.customerName || b.customerName,
@@ -2822,6 +2864,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           mode={selectedBreakdownMode}
           onClose={() => setSelectedBreakdownMode(null)}
           bills={bills}
+          paymentTransfers={paymentTransfers}
+          onSwitchPaymentMode={onSwitchPaymentMode}
+          onCreateBalanceTransfer={onCreateBalanceTransfer}
+          onUndoPaymentTransfer={onUndoPaymentTransfer}
           lang={lang}
           onViewBill={onViewBill}
           onOpenCustomerLedger={(name, phone) => {

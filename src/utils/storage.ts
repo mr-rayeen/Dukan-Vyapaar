@@ -3,6 +3,7 @@ import {
   BillingPreset,
   CustomerRecord,
   Expense,
+  PaymentTransferRecord,
   Product,
   ShopSettings,
   StockMovement,
@@ -19,6 +20,7 @@ const STORAGE_KEYS = {
   EXPENSES: 'dukaan_expenses_v1',
   PRESETS: 'dukaan_billing_presets_v1',
   CUSTOMERS: 'dukaan_customers_v1',
+  PAYMENT_TRANSFERS: 'dukaan_payment_transfers_v1',
   MANUAL_DEMO_FLAG: 'dukaan_manual_demo_loaded_v1',
 };
 
@@ -1126,6 +1128,49 @@ export function saveStoredExpenses(expenses: Expense[]): void {
   localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(expenses));
 }
 
+export function getStoredPaymentTransfers(): PaymentTransferRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PAYMENT_TRANSFERS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredPaymentTransfers(transfers: PaymentTransferRecord[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.PAYMENT_TRANSFERS, JSON.stringify(transfers));
+  } catch {
+    // Ignore quota failure
+  }
+}
+
+/**
+ * Calculates net Cash adjustment from custom contra balance transfers (UPI <-> Cash).
+ * Positive value means net transfer INTO Cash (from UPI); negative means net transfer INTO UPI (from Cash).
+ * Note: 'payment_switch' records already update the underlying bill/payment paymentMethod directly,
+ * so only 'balance_contra' records apply an additional contra offset.
+ */
+export function getNetContraCashDelta(
+  transfers: PaymentTransferRecord[],
+  filterFn?: (t: PaymentTransferRecord) => boolean
+): number {
+  if (!Array.isArray(transfers) || transfers.length === 0) return 0;
+  let delta = 0;
+  for (const t of transfers) {
+    if (!t || t.kind !== 'balance_contra') continue;
+    if (filterFn && !filterFn(t)) continue;
+    if (t.fromMode === 'upi' && t.toMode === 'cash') {
+      delta += Number(t.amount) || 0;
+    } else if (t.fromMode === 'cash' && t.toMode === 'upi') {
+      delta -= Number(t.amount) || 0;
+    }
+  }
+  return delta;
+}
+
 /**
  * Resets storage back to initial realistic demo data (only when explicitly requested by user)
  */
@@ -1139,6 +1184,7 @@ export function resetAppToDemoData(): void {
   localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(INITIAL_PURCHASES));
   localStorage.setItem(STORAGE_KEYS.PRESETS, JSON.stringify(INITIAL_PRESETS));
   localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify([]));
+  localStorage.setItem(STORAGE_KEYS.PAYMENT_TRANSFERS, JSON.stringify([]));
 }
 
 export interface AppBackupPayload {

@@ -194,5 +194,17 @@ export interface CustomerRecord {
   updatedAt: string;
 }
 
-
-
+export interface PaymentTransferRecord {
+  id: string;
+  kind: 'payment_switch' | 'balance_contra';
+  fromMode: 'cash' | 'upi';
+  toMode: 'cash' | 'upi';
+  amount: number;
+  billId?: string;
+  billNumber?: string;
+  paymentId?: string;
+  isUdharRecovery?: boolean;
+  customerName?: string;
+  notes?: string;
+  createdAt: string;
+}

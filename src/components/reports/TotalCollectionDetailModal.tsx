@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Bill, Expense } from '../../types';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { getNetContraCashDelta, getStoredPaymentTransfers } from '../../utils/storage';
 import { InfoTooltipBubble } from '../common/InfoTooltipBubble';
 import {
   X,
@@ -223,11 +224,12 @@ export const TotalCollectionDetailModal: React.FC<TotalCollectionDetailModalProp
     // Sort newest date first
     dayGroups.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 
+    const contraCashDelta = getNetContraCashDelta(getStoredPaymentTransfers());
     const directTotal = directCashTotal + directUpiTotal;
     const udharTotal = udharCashTotal + udharUpiTotal;
     const grossTotalReceived = directTotal + udharTotal;
-    const totalCash = directCashTotal + udharCashTotal;
-    const totalUpi = directUpiTotal + udharUpiTotal;
+    const totalCash = directCashTotal + udharCashTotal + contraCashDelta;
+    const totalUpi = directUpiTotal + udharUpiTotal - contraCashDelta;
     const netTotalAfterExpenses = grossTotalReceived - totalExpenses;
 
     return {

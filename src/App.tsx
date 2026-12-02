@@ -9,6 +9,7 @@ import {
   Bill,
   Expense,
   PaymentRecord,
+  PaymentTransferRecord,
   Product,
   ShopSettings,
   StockMovement,
@@ -19,6 +20,7 @@ import {
   getStoredBills,
   getStoredExpenses,
   getStoredMovements,
+  getStoredPaymentTransfers,
   getStoredProducts,
   getStoredPurchases,
   getStoredSettings,
@@ -27,6 +29,7 @@ import {
   saveStoredBills,
   saveStoredExpenses,
   saveStoredMovements,
+  saveStoredPaymentTransfers,
   saveStoredProducts,
   saveStoredPurchases,
   saveStoredSettings,
@@ -64,6 +67,9 @@ export default function App() {
   const [purchases, setPurchases] = useState<SupplierPurchase[]>(() => getStoredPurchases());
   const [settings, setSettings] = useState<ShopSettings>(() => getStoredSettings());
   const [expenses, setExpenses] = useState<Expense[]>(() => getStoredExpenses());
+  const [paymentTransfers, setPaymentTransfers] = useState<PaymentTransferRecord[]>(() =>
+    getStoredPaymentTransfers()
+  );
 
   // UI State
   const [currentTab, setCurrentTab] = useState<TabKey>('home');
@@ -359,6 +365,14 @@ export default function App() {
       });
     }
   }, [expenses, lang]);
+
+  useEffect(() => {
+    try {
+      saveStoredPaymentTransfers(paymentTransfers);
+    } catch {
+      // Non-critical transfer log
+    }
+  }, [paymentTransfers]);
 
   const handleSaveExpense = (newExpense: Expense) => {
     try {
@@ -1588,6 +1602,283 @@ export default function App() {
     }
   };
 
+  // Switch an individual Bill or Udhar Recovery payment between UPI and Cash (keeps total balance 100% invariant and records transfer history)
+  const handleSwitchPaymentMode = (params: {
+    billId: string;
+    paymentId?: string;
+    fromMode: 'cash' | 'upi';
+    toMode: 'cash' | 'upi';
+    amount: number;
+    isUdharRecovery: boolean;
+  }) => {
+    try {
+      if (params.fromMode === params.toMode) return;
+      const targetBill = bills.find((b) => b.id === params.billId);
+      if (!targetBill) {
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'बिल नहीं मिला' : 'Bill Not Found',
+          message:
+            lang === 'hi'
+              ? 'पेमेंट मोड ट्रांसफर करने के लिए बिल नहीं मिला।'
+              : 'Could not find bill to transfer payment mode.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      let effectivePaymentId = params.paymentId;
+
+      const updatedBills = bills.map((b) => {
+        if (b.id !== params.billId) return b;
+
+        if (!params.isUdharRecovery) {
+          // Direct Cash/UPI sale bill: switch bill.paymentMethod
+          const updatedPayments =
+            b.payments && b.payments.length > 0
+              ? b.payments.map((p) => ({
+                  ...p,
+                  paymentMethod: params.toMode,
+                }))
+              : b.payments;
+
+          return {
+            ...b,
+            paymentMethod: params.toMode,
+            payments: updatedPayments,
+            updatedAt: nowIso,
+          };
+        }
+
+        // Udhar Recovery payment: switch matching payment record inside b.payments
+        if (b.payments && b.payments.length > 0) {
+          let matched = false;
+          const nextPayments = b.payments.map((p, idx) => {
+            const pKey = p.id || `pay-${b.id}-${idx}`;
+            if (
+              (params.paymentId && (p.id === params.paymentId || pKey === params.paymentId)) ||
+              (!params.paymentId && !matched && p.paymentMethod === params.fromMode)
+            ) {
+              matched = true;
+              effectivePaymentId = p.id || pKey;
+              return {
+                ...p,
+                id: effectivePaymentId,
+                paymentMethod: params.toMode,
+              };
+            }
+            return p;
+          });
+
+          return {
+            ...b,
+            payments: nextPayments,
+            updatedAt: nowIso,
+          };
+        }
+
+        // Legacy settled Udhar bill without explicit payments array: materialize a PaymentRecord with the new mode
+        const newPayId = generateUniqueId('pay');
+        effectivePaymentId = newPayId;
+        const synthPayment: PaymentRecord = {
+          id: newPayId,
+          billId: b.id,
+          billNumber: b.billNumber,
+          customerName: b.customerName,
+          customerPhone: b.customerPhone,
+          amount: params.amount || b.totalAmount,
+          paymentMethod: params.toMode,
+          notes:
+            lang === 'hi'
+              ? `पूर्ण उधार चुकता (${params.fromMode.toUpperCase()} → ${params.toMode.toUpperCase()})`
+              : `Full Udhar Settled (${params.fromMode.toUpperCase()} → ${params.toMode.toUpperCase()})`,
+          date: b.updatedAt || b.createdAt,
+          createdAt: b.updatedAt || b.createdAt,
+        };
+
+        return {
+          ...b,
+          payments: [synthPayment],
+          updatedAt: nowIso,
+        };
+      });
+
+      const transferRecord: PaymentTransferRecord = {
+        id: generateUniqueId('trf'),
+        fromMode: params.fromMode,
+        toMode: params.toMode,
+        amount: params.amount,
+        kind: 'payment_switch',
+        billId: targetBill.id,
+        billNumber: targetBill.billNumber,
+        paymentId: effectivePaymentId,
+        customerName: targetBill.customerName || 'Cash Customer',
+        notes: params.isUdharRecovery
+          ? lang === 'hi'
+            ? `उधार वसूली पेमेंट ${params.fromMode.toUpperCase()} से ${params.toMode.toUpperCase()} में ट्रांसफर`
+            : `Udhar recovery switched from ${params.fromMode.toUpperCase()} to ${params.toMode.toUpperCase()}`
+          : lang === 'hi'
+          ? `बिल #${targetBill.billNumber} पेमेंट ${params.fromMode.toUpperCase()} से ${params.toMode.toUpperCase()} में ट्रांसफर`
+          : `Bill #${targetBill.billNumber} switched from ${params.fromMode.toUpperCase()} to ${params.toMode.toUpperCase()}`,
+        createdAt: nowIso,
+      };
+
+      const nextTransfers = [transferRecord, ...paymentTransfers];
+      setBills(updatedBills);
+      saveStoredBills(updatedBills);
+      setPaymentTransfers(nextTransfers);
+      saveStoredPaymentTransfers(nextTransfers);
+
+      if (latestBill?.id === params.billId) {
+        const fresh = updatedBills.find((b) => b.id === params.billId);
+        if (fresh) setLatestBill(fresh);
+      }
+
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `₹${params.amount.toLocaleString('en-IN')} ${params.fromMode.toUpperCase()} → ${params.toMode.toUpperCase()} ट्रांसफर!`
+            : `Transferred ₹${params.amount.toLocaleString('en-IN')} (${params.fromMode.toUpperCase()} → ${params.toMode.toUpperCase()})`,
+        message:
+          lang === 'hi'
+            ? `${targetBill.customerName || 'Cash Customer'} (#${targetBill.billNumber}) • दोनों बैलेंस अपडेट हो गए`
+            : `${targetBill.customerName || 'Cash Customer'} (#${targetBill.billNumber}) • Balances updated & logged in history`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'पेमेंट ट्रांसफर नहीं हुआ' : 'Transfer Failed',
+        message: err?.message || 'Error switching payment mode',
+      });
+    }
+  };
+
+  // Create a custom contra balance transfer between UPI and Cash (e.g., UPI balance moved to Cash drawer or Cash deposited to UPI)
+  const handleCreateBalanceTransfer = (params: {
+    fromMode: 'cash' | 'upi';
+    toMode: 'cash' | 'upi';
+    amount: number;
+    notes?: string;
+  }) => {
+    try {
+      const cleanAmount = Math.round(Number(params.amount) || 0);
+      if (cleanAmount <= 0 || params.fromMode === params.toMode) {
+        showToast({
+          type: 'error',
+          title: lang === 'hi' ? 'गलत ट्रांसफर राशि' : 'Invalid Transfer Amount',
+          message:
+            lang === 'hi'
+              ? 'कृपया ट्रांसफर के लिए ₹0 से अधिक राशि दर्ज करें।'
+              : 'Please enter an amount greater than ₹0.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const record: PaymentTransferRecord = {
+        id: generateUniqueId('trf-bal'),
+        fromMode: params.fromMode,
+        toMode: params.toMode,
+        amount: cleanAmount,
+        kind: 'balance_contra',
+        notes:
+          params.notes ||
+          (lang === 'hi'
+            ? `${params.fromMode.toUpperCase()} से ${params.toMode.toUpperCase()} में बैलेंस ट्रांसफर`
+            : `Balance transferred from ${params.fromMode.toUpperCase()} to ${params.toMode.toUpperCase()}`),
+        createdAt: nowIso,
+      };
+
+      const nextTransfers = [record, ...paymentTransfers];
+      setPaymentTransfers(nextTransfers);
+      saveStoredPaymentTransfers(nextTransfers);
+
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `₹${cleanAmount.toLocaleString('en-IN')} ${params.fromMode.toUpperCase()} से ${params.toMode.toUpperCase()} में ट्रांसफर हो गया!`
+            : `₹${cleanAmount.toLocaleString('en-IN')} Transferred (${params.fromMode.toUpperCase()} → ${params.toMode.toUpperCase()})`,
+        message:
+          lang === 'hi'
+            ? `${params.toMode.toUpperCase()} में +₹${cleanAmount.toLocaleString('en-IN')} बढ़ गया और ${params.fromMode.toUpperCase()} से -₹${cleanAmount.toLocaleString('en-IN')} कम हो गया।`
+            : `+₹${cleanAmount.toLocaleString('en-IN')} added to ${params.toMode.toUpperCase()} and deducted from ${params.fromMode.toUpperCase()}.`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'ट्रांसफर सेव नहीं हुआ' : 'Failed to Save Transfer',
+        message: err?.message || 'Error recording balance transfer',
+      });
+    }
+  };
+
+  // Undo / Revert a recorded UPI ⇄ Cash transfer from history
+  const handleUndoPaymentTransfer = (transferId: string) => {
+    try {
+      const target = paymentTransfers.find((t) => t.id === transferId);
+      if (!target) return;
+
+      const nowIso = new Date().toISOString();
+
+      if (target.kind === 'payment_switch' && target.billId) {
+        const updatedBills = bills.map((b) => {
+          if (b.id !== target.billId) return b;
+
+          if (target.paymentId && b.payments && b.payments.length > 0) {
+            const nextPayments = b.payments.map((p, idx) => {
+              const pKey = p.id || `pay-${b.id}-${idx}`;
+              if (p.id === target.paymentId || pKey === target.paymentId) {
+                return {
+                  ...p,
+                  paymentMethod: target.fromMode,
+                };
+              }
+              return p;
+            });
+            return {
+              ...b,
+              payments: nextPayments,
+              updatedAt: nowIso,
+            };
+          }
+
+          return {
+            ...b,
+            paymentMethod: target.fromMode,
+            updatedAt: nowIso,
+          };
+        });
+
+        setBills(updatedBills);
+        saveStoredBills(updatedBills);
+      }
+
+      const nextTransfers = paymentTransfers.filter((t) => t.id !== transferId);
+      setPaymentTransfers(nextTransfers);
+      saveStoredPaymentTransfers(nextTransfers);
+
+      showToast({
+        type: 'info',
+        title:
+          lang === 'hi'
+            ? `ट्रांसफर वापस पलट दिया गया (Undo ₹${target.amount.toLocaleString('en-IN')})`
+            : `Transfer Reverted (₹${target.amount.toLocaleString('en-IN')})`,
+        message:
+          lang === 'hi'
+            ? `${target.toMode.toUpperCase()} से वापस ${target.fromMode.toUpperCase()} में सेट कर दिया गया।`
+            : `Restored ₹${target.amount.toLocaleString('en-IN')} back to ${target.fromMode.toUpperCase()}.`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'ट्रांसफर अनडू नहीं हुआ' : 'Failed to Undo Transfer',
+        message: err?.message || 'Error reverting payment transfer',
+      });
+    }
+  };
+
   // Reset to Demo Data
   const handleResetDemoData = () => {
     try {
@@ -1598,6 +1889,8 @@ export default function App() {
       setPurchases(getStoredPurchases());
       setSettings(getStoredSettings());
       setExpenses(getStoredExpenses());
+      setPaymentTransfers([]);
+      saveStoredPaymentTransfers([]);
       setSelectedProductForDetail(null);
       setOpenDetailWithAddStock(false);
       setIsProductFormOpen(false);
@@ -1941,11 +2234,15 @@ export default function App() {
                           products={products}
                           settings={settings}
                           expenses={expenses}
+                          paymentTransfers={paymentTransfers}
                           initialTab={initialReportSubTab}
                           onOpenExpenseModal={() => setIsExpenseModalOpen(true)}
                           onDeleteExpense={handleDeleteExpense}
                           onSettleUdhar={handleSettleUdhar}
                           onRecordPartPayment={handleRecordPartPayment}
+                          onSwitchPaymentMode={handleSwitchPaymentMode}
+                          onCreateBalanceTransfer={handleCreateBalanceTransfer}
+                          onUndoPaymentTransfer={handleUndoPaymentTransfer}
                           onViewBill={(bill) => {
                             const fresh = bills.find((b) => b.id === bill.id) || bill;
                             setLatestBill(fresh);
