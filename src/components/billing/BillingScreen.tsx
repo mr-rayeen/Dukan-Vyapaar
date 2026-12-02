@@ -6,11 +6,18 @@ import {
   BillingPreset,
   BillingPresetItem,
   BillItem,
+  MixBoxComponentItem,
+  MixBoxGroup,
   PaymentMethod,
   Product,
   ShopSettings,
 } from '../../types';
 import { calculateItemTotal, decomposePieces, formatStock } from '../../utils/stockLogic';
+import {
+  calculateSubtotalWithMixBoxes,
+  getPackedLadiByProductMap,
+  sanitizeMixBoxesForCart,
+} from '../../utils/mixBoxUtils';
 import {
   getTodayDateInput,
   isNotTodayDateInput,
@@ -72,6 +79,7 @@ interface BillingScreenProps {
 
 interface ActiveCartDraft {
   cart?: BillItem[];
+  mixBoxes?: MixBoxGroup[];
   isOldPadBill?: boolean;
   recentlyAddedIds?: string[];
   selectedBulkProductIds?: string[];
@@ -174,6 +182,29 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       : ''
   );
 
+  // Mix Box Packing & Custom Box Rate state (Packs subset of cart ladi into e.g. '1 Box Namkeen Mix' or '1 Box Snacks Mix' on invoice)
+  const [mixBoxes, setMixBoxes] = useState<MixBoxGroup[]>(() =>
+    Array.isArray(initialCartDraft.mixBoxes) ? initialCartDraft.mixBoxes : []
+  );
+  const [isMixBoxModalOpen, setIsMixBoxModalOpen] = useState<boolean>(false);
+  const [editingMixBoxId, setEditingMixBoxId] = useState<string | null>(null);
+  const [mixBoxCategoryFilter, setMixBoxCategoryFilter] = useState<string>('all');
+  const [mixBoxNameInput, setMixBoxNameInput] = useState<string>('');
+  const [mixBoxTargetSizeInput, setMixBoxTargetSizeInput] = useState<string>('20');
+  const [mixBoxAllocations, setMixBoxAllocations] = useState<Record<string, number>>({});
+  const [mixBoxCustomRateInput, setMixBoxCustomRateInput] = useState<string>('');
+  const [isMixBoxRateManuallyEdited, setIsMixBoxRateManuallyEdited] = useState<boolean>(false);
+  const [mixBoxFreeQtyInput, setMixBoxFreeQtyInput] = useState<number>(0);
+  const [mixBoxFreeProductIdInput, setMixBoxFreeProductIdInput] = useState<string>('');
+
+  // Keep mixBoxes automatically sanitized whenever cart quantities change
+  useEffect(() => {
+    setMixBoxes((prev) => {
+      if (prev.length === 0) return prev;
+      return sanitizeMixBoxesForCart(cart, prev);
+    });
+  }, [cart]);
+
   // Custom Mix / Presets state
   const [presets, setPresets] = useState<BillingPreset[]>(() => getStoredBillingPresets());
   const [isPresetModalOpen, setIsPresetModalOpen] = useState<boolean>(false);
@@ -229,6 +260,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     try {
       const draft: ActiveCartDraft = {
         cart,
+        mixBoxes,
         isOldPadBill,
         recentlyAddedIds,
         selectedBulkProductIds: selectedBulkProductIds.filter((id) =>
@@ -254,6 +286,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     }
   }, [
     cart,
+    mixBoxes,
     isOldPadBill,
     recentlyAddedIds,
     selectedBulkProductIds,
@@ -1122,31 +1155,60 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     [cart]
   );
 
-  // Total Ladi including Whole-Cart Scheme Free Ladi
+  // Total Free Ladi from Mix Boxes
+  const totalMixBoxFreeLadi = useMemo(
+    () => mixBoxes.reduce((acc, b) => acc + (b.freeLadiQty || 0), 0),
+    [mixBoxes]
+  );
+
+  // Total Combined Free Ladi (Whole-Cart Scheme + Mix Box Schemes)
+  const totalCombinedFreeLadi = useMemo(
+    () => (cartSchemeFreeQty || 0) + totalMixBoxFreeLadi,
+    [cartSchemeFreeQty, totalMixBoxFreeLadi]
+  );
+
+  // Total Ladi including Whole-Cart Scheme Free Ladi & Mix Box Free Ladi
   const totalCartOutLadi = useMemo(
-    () => totalCartBilledLadi + (cartSchemeFreeQty || 0),
-    [totalCartBilledLadi, cartSchemeFreeQty]
+    () => totalCartBilledLadi + totalCombinedFreeLadi,
+    [totalCartBilledLadi, totalCombinedFreeLadi]
+  );
+
+  // Map of how many ladi of each product are already packed in Mix Boxes
+  const packedLadiByProductMap = useMemo(
+    () => getPackedLadiByProductMap(mixBoxes),
+    [mixBoxes]
   );
 
   // Category-wise Ladi & Box Breakdown in Cart!
   const cartCategoryBreakdown = useMemo(() => {
     const map = new Map<
       string,
-      { category: string; totalLadi: number; boxes: number; looseLadi: number; itemCount: number }
+      {
+        category: string;
+        totalLadi: number;
+        unpackedLadi: number;
+        boxes: number;
+        looseLadi: number;
+        itemCount: number;
+      }
     >();
 
     cart.forEach((item) => {
       const prod = products.find((p) => p.id === item.productId);
       const cat = prod?.category?.trim() || (lang === 'hi' ? 'अन्य (General)' : 'General');
       const itemTotalLadi = item.cartonQty * item.packSize + item.pieceQty;
+      const packedInBoxes = packedLadiByProductMap.get(item.productId) || 0;
+      const unpackedForThisItem = Math.max(0, itemTotalLadi - packedInBoxes);
       const existing = map.get(cat) || {
         category: cat,
         totalLadi: 0,
+        unpackedLadi: 0,
         boxes: 0,
         looseLadi: 0,
         itemCount: 0,
       };
       existing.totalLadi += itemTotalLadi;
+      existing.unpackedLadi += unpackedForThisItem;
       existing.boxes += item.cartonQty;
       existing.looseLadi += item.pieceQty;
       existing.itemCount += 1;
@@ -1154,20 +1216,371 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     });
 
     return Array.from(map.values());
-  }, [cart, products, lang]);
+  }, [cart, products, lang, packedLadiByProductMap]);
 
-  // Validation: Check if any item (plus whole-cart scheme free product if chosen) exceeds available stock
+  // Helper: Compute effective per-ladi price for a cart item
+  const getEffectiveCartItemLadiPrice = (item: BillItem): number => {
+    const totalLadi = item.cartonQty * item.packSize + item.pieceQty;
+    if (totalLadi <= 0) return item.piecePrice;
+    return item.totalAmount / totalLadi;
+  };
+
+  // Auto-allocate target ladi count across eligible cart items (for 1-tap 12 Ladi / 20 Ladi box packing)
+  const computeAutoAllocationsForCategory = (
+    catFilter: string,
+    targetLadiCount: number,
+    ignoreBoxId: string | null = editingMixBoxId,
+    onlySelectedIds?: string[]
+  ): Record<string, number> => {
+    const otherBoxes = ignoreBoxId
+      ? mixBoxes.filter((b) => b.id !== ignoreBoxId)
+      : mixBoxes;
+    const otherPackedMap = getPackedLadiByProductMap(otherBoxes);
+
+    const eligibleItems = cart
+      .map((item) => {
+        const totalLadi = item.cartonQty * item.packSize + item.pieceQty;
+        const alreadyPacked = otherPackedMap.get(item.productId) || 0;
+        const maxAvailable = Math.max(0, totalLadi - alreadyPacked);
+        const cat = getCartItemCategory(item.productId);
+        return {
+          productId: item.productId,
+          category: cat,
+          maxAvailable,
+        };
+      })
+      .filter((it) => {
+        if (it.maxAvailable <= 0) return false;
+        if (onlySelectedIds && onlySelectedIds.length > 0) {
+          return onlySelectedIds.includes(it.productId);
+        }
+        if (catFilter !== 'all') {
+          return it.category === catFilter;
+        }
+        return true;
+      });
+
+    const nextAlloc: Record<string, number> = {};
+    let remainingToPack = Math.max(0, targetLadiCount);
+
+    for (const it of eligibleItems) {
+      if (remainingToPack <= 0) {
+        nextAlloc[it.productId] = 0;
+        continue;
+      }
+      const take = Math.min(it.maxAvailable, remainingToPack);
+      nextAlloc[it.productId] = take;
+      remainingToPack -= take;
+    }
+
+    return nextAlloc;
+  };
+
+  // Calculate default sum of packed ladi for a given allocation map
+  const computeAllocationsDefaultSum = (allocMap: Record<string, number>): number => {
+    let sum = 0;
+    cart.forEach((item) => {
+      const qty = allocMap[item.productId] || 0;
+      if (qty > 0) {
+        sum += qty * getEffectiveCartItemLadiPrice(item);
+      }
+    });
+    return Math.round(sum);
+  };
+
+  // Open Mix Box Builder Modal (new or edit existing box)
+  const handleOpenMixBoxModal = (options?: {
+    category?: string;
+    fromSelectedIds?: string[];
+    editBox?: MixBoxGroup;
+  }) => {
+    if (options?.editBox) {
+      const box = options.editBox;
+      setEditingMixBoxId(box.id);
+      const cat = box.category || 'all';
+      setMixBoxCategoryFilter(cat);
+      setMixBoxNameInput(box.boxName);
+      setMixBoxTargetSizeInput(String(box.targetLadiPerBox || box.totalPackedLadi || 20));
+      const alloc: Record<string, number> = {};
+      box.items.forEach((bi) => {
+        alloc[bi.productId] = bi.pieceQty;
+      });
+      setMixBoxAllocations(alloc);
+      setMixBoxCustomRateInput(String(box.customBoxAmount));
+      const defaultSum = computeAllocationsDefaultSum(alloc);
+      setIsMixBoxRateManuallyEdited(box.customBoxAmount !== defaultSum);
+      setMixBoxFreeQtyInput(box.freeLadiQty || 0);
+      setMixBoxFreeProductIdInput(
+        box.freeProductId || box.items[0]?.productId || cart[0]?.productId || ''
+      );
+      setIsMixBoxModalOpen(true);
+      return;
+    }
+
+    setEditingMixBoxId(null);
+    // Pick best default category (either requested category, or category with most unpacked ladi)
+    let chosenCat = options?.category || 'all';
+    if (!options?.category && !options?.fromSelectedIds?.length && cartCategoryBreakdown.length > 0) {
+      const sortedCats = [...cartCategoryBreakdown].sort(
+        (a, b) => b.unpackedLadi - a.unpackedLadi
+      );
+      if (sortedCats[0] && sortedCats[0].unpackedLadi > 0) {
+        chosenCat = sortedCats[0].category;
+      }
+    }
+
+    const catEntry = cartCategoryBreakdown.find((c) => c.category === chosenCat);
+    const availableInChosen =
+      chosenCat === 'all'
+        ? cartCategoryBreakdown.reduce((acc, c) => acc + c.unpackedLadi, 0)
+        : catEntry?.unpackedLadi || 0;
+
+    // Smart default target size: if >= 20 ladi (like 25 Namkeen), default to 20 Ladi box; if >= 12 (like 15 Snacks), default to 12 Ladi box
+    const defaultTarget =
+      availableInChosen >= 20 ? 20 : availableInChosen >= 12 ? 12 : availableInChosen;
+
+    const defaultBoxName =
+      chosenCat !== 'all'
+        ? `${chosenCat} Mix`
+        : lang === 'hi'
+        ? 'Namkeen Mix'
+        : 'Mix Box';
+
+    const initialAlloc = computeAutoAllocationsForCategory(
+      chosenCat,
+      defaultTarget,
+      null,
+      options?.fromSelectedIds
+    );
+    const defaultSum = computeAllocationsDefaultSum(initialAlloc);
+
+    setMixBoxCategoryFilter(chosenCat);
+    setMixBoxNameInput(defaultBoxName);
+    setMixBoxTargetSizeInput(String(defaultTarget));
+    setMixBoxAllocations(initialAlloc);
+    setMixBoxCustomRateInput(String(defaultSum));
+    setIsMixBoxRateManuallyEdited(false);
+    setMixBoxFreeQtyInput(0);
+    const firstPackedId =
+      Object.keys(initialAlloc).find((id) => initialAlloc[id] > 0) ||
+      cart[0]?.productId ||
+      '';
+    setMixBoxFreeProductIdInput(firstPackedId);
+    setIsMixBoxModalOpen(true);
+  };
+
+  // Switch category inside Mix Box Modal
+  const handleChangeMixBoxCategory = (nextCat: string) => {
+    setMixBoxCategoryFilter(nextCat);
+    const catEntry = cartCategoryBreakdown.find((c) => c.category === nextCat);
+    const otherBoxes = editingMixBoxId
+      ? mixBoxes.filter((b) => b.id !== editingMixBoxId)
+      : mixBoxes;
+    const otherPackedMap = getPackedLadiByProductMap(otherBoxes);
+
+    const availableInCat = cart.reduce((acc, item) => {
+      if (nextCat !== 'all' && getCartItemCategory(item.productId) !== nextCat) return acc;
+      const totalLadi = item.cartonQty * item.packSize + item.pieceQty;
+      const alreadyPacked = otherPackedMap.get(item.productId) || 0;
+      return acc + Math.max(0, totalLadi - alreadyPacked);
+    }, 0);
+
+    const nextTarget =
+      availableInCat >= 20 ? 20 : availableInCat >= 12 ? 12 : availableInCat;
+    setMixBoxTargetSizeInput(String(nextTarget));
+
+    if (!editingMixBoxId) {
+      setMixBoxNameInput(
+        nextCat !== 'all'
+          ? `${catEntry?.category || nextCat} Mix`
+          : 'Mix Box'
+      );
+    }
+
+    const nextAlloc = computeAutoAllocationsForCategory(nextCat, nextTarget, editingMixBoxId);
+    setMixBoxAllocations(nextAlloc);
+    const defaultSum = computeAllocationsDefaultSum(nextAlloc);
+    setMixBoxCustomRateInput(String(defaultSum));
+    setIsMixBoxRateManuallyEdited(false);
+    const firstPackedId =
+      Object.keys(nextAlloc).find((id) => nextAlloc[id] > 0) ||
+      cart[0]?.productId ||
+      '';
+    if (firstPackedId) {
+      setMixBoxFreeProductIdInput(firstPackedId);
+    }
+  };
+
+  // Apply a target ladi count preset (e.g. 12 Ladi, 20 Ladi, 24 Ladi, All) inside Mix Box Modal
+  const handleApplyMixBoxTargetCount = (targetCount: number) => {
+    setMixBoxTargetSizeInput(String(targetCount));
+    const nextAlloc = computeAutoAllocationsForCategory(
+      mixBoxCategoryFilter,
+      targetCount,
+      editingMixBoxId
+    );
+    setMixBoxAllocations(nextAlloc);
+    if (!isMixBoxRateManuallyEdited) {
+      setMixBoxCustomRateInput(String(computeAllocationsDefaultSum(nextAlloc)));
+    }
+  };
+
+  // Update individual product's packed ladi inside Mix Box Modal
+  const handleUpdateMixBoxItemLadi = (productId: string, nextQty: number, maxAvail: number) => {
+    const safeQty = Math.max(0, Math.min(maxAvail, nextQty));
+    setMixBoxAllocations((prev) => {
+      const updated = { ...prev, [productId]: safeQty };
+      if (!isMixBoxRateManuallyEdited) {
+        setMixBoxCustomRateInput(String(computeAllocationsDefaultSum(updated)));
+      }
+      return updated;
+    });
+  };
+
+  // Save Mix Box from Modal
+  const handleSaveMixBoxFromModal = () => {
+    const otherBoxes = editingMixBoxId
+      ? mixBoxes.filter((b) => b.id !== editingMixBoxId)
+      : mixBoxes;
+    const otherPackedMap = getPackedLadiByProductMap(otherBoxes);
+
+    const packedComponents: MixBoxComponentItem[] = [];
+    cart.forEach((item) => {
+      const totalLadi = item.cartonQty * item.packSize + item.pieceQty;
+      const alreadyPacked = otherPackedMap.get(item.productId) || 0;
+      const maxAvail = Math.max(0, totalLadi - alreadyPacked);
+      const requested = Math.max(0, Math.min(maxAvail, mixBoxAllocations[item.productId] || 0));
+      if (requested > 0) {
+        packedComponents.push({
+          productId: item.productId,
+          productName: item.productName,
+          pieceQty: requested,
+          originalPiecePrice: Math.round(getEffectiveCartItemLadiPrice(item) * 100) / 100,
+        });
+      }
+    });
+
+    const totalPackedLadi = packedComponents.reduce((acc, i) => acc + i.pieceQty, 0);
+    if (packedComponents.length === 0 || totalPackedLadi <= 0) {
+      showToast({
+        type: 'warning',
+        title: lang === 'hi' ? 'बॉक्स में लड़ी चुनें' : 'Select Ladi for Box',
+        message:
+          lang === 'hi'
+            ? 'मिक्स बॉक्स बनाने के लिए कम से कम 1 लड़ी चुनें।'
+            : 'Please include at least 1 Ladi in the Mix Box.',
+      });
+      return;
+    }
+
+    const defaultSum = computeAllocationsDefaultSum(mixBoxAllocations);
+    const parsedCustomRate = parseFloat(mixBoxCustomRateInput);
+    const finalBoxAmount =
+      !isNaN(parsedCustomRate) && parsedCustomRate >= 0
+        ? Math.round(parsedCustomRate)
+        : defaultSum;
+
+    const cleanBoxName =
+      mixBoxNameInput.trim() ||
+      (mixBoxCategoryFilter !== 'all' ? `${mixBoxCategoryFilter} Mix` : 'Namkeen Mix');
+
+    const chosenFreeProd = products.find(
+      (p) => p.id === (mixBoxFreeProductIdInput || packedComponents[0].productId)
+    );
+
+    const newBoxGroup: MixBoxGroup = {
+      id: editingMixBoxId || generateUniqueId('mixbox'),
+      boxName: cleanBoxName,
+      category: mixBoxCategoryFilter !== 'all' ? mixBoxCategoryFilter : undefined,
+      boxQty: 1,
+      targetLadiPerBox: parseInt(mixBoxTargetSizeInput) || totalPackedLadi,
+      totalPackedLadi,
+      freeLadiQty: mixBoxFreeQtyInput > 0 ? mixBoxFreeQtyInput : 0,
+      freeProductId:
+        mixBoxFreeQtyInput > 0 && chosenFreeProd ? chosenFreeProd.id : undefined,
+      freeProductName:
+        mixBoxFreeQtyInput > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
+      calculatedAmount: defaultSum,
+      customBoxAmount: finalBoxAmount,
+      items: packedComponents,
+    };
+
+    if (editingMixBoxId) {
+      setMixBoxes((prev) => prev.map((b) => (b.id === editingMixBoxId ? newBoxGroup : b)));
+    } else {
+      setMixBoxes((prev) => [...prev, newBoxGroup]);
+    }
+
+    setIsMixBoxModalOpen(false);
+    setEditingMixBoxId(null);
+    setSelectedBulkProductIds([]);
+
+    showToast({
+      type: 'success',
+      title:
+        lang === 'hi'
+          ? `📦 1 Box ${cleanBoxName} (${totalPackedLadi} लड़ी) तैयार!`
+          : `📦 Packed 1 Box ${cleanBoxName} (${totalPackedLadi} Ladi)!`,
+      message:
+        lang === 'hi'
+          ? `इनवॉइस में 1 Box ${cleanBoxName} (₹${finalBoxAmount}${
+              mixBoxFreeQtyInput > 0 ? ` • +${mixBoxFreeQtyInput} लड़ी फ्री` : ''
+            }) दिखेगा और बाकी बची लड़ी अलग बिल होंगी।`
+          : `Invoice will show 1 Box ${cleanBoxName} at ₹${finalBoxAmount} and bill remaining loose ladi separately.`,
+    });
+  };
+
+  // Update Custom Box Rate directly inline from the Cart View
+  const handleUpdateMixBoxCustomRate = (boxId: string, nextAmount: number) => {
+    setMixBoxes((prev) =>
+      prev.map((b) =>
+        b.id === boxId ? { ...b, customBoxAmount: Math.max(0, Math.round(nextAmount)) } : b
+      )
+    );
+  };
+
+  // Unpack / Remove a Mix Box (items remain in cart as normal loose items)
+  const handleRemoveMixBox = (boxId: string) => {
+    const target = mixBoxes.find((b) => b.id === boxId);
+    setMixBoxes((prev) => prev.filter((b) => b.id !== boxId));
+    if (target) {
+      showToast({
+        type: 'info',
+        title: lang === 'hi' ? 'मिक्स बॉक्स खोल दिया गया' : 'Mix Box Unpacked',
+        message:
+          lang === 'hi'
+            ? `"${target.boxName}" की सभी लड़ी अब सामान्य आइटम की तरह अलग-अलग बिल होंगी।`
+            : `Items from "${target.boxName}" are now billed individually.`,
+        duration: 1800,
+      });
+    }
+  };
+
+  // Validation: Check if any item (plus whole-cart scheme & mix-box scheme free products) exceeds available stock
   const stockValidation = useMemo(() => {
     if (isOldPadBill) {
       return { isValid: true };
     }
+
+    const extraFreeByProduct = new Map<string, number>();
+    if (cartSchemeFreeQty > 0 && cartSchemeFreeProductId) {
+      extraFreeByProduct.set(
+        cartSchemeFreeProductId,
+        (extraFreeByProduct.get(cartSchemeFreeProductId) || 0) + cartSchemeFreeQty
+      );
+    }
+    mixBoxes.forEach((box) => {
+      const fQty = box.freeLadiQty || 0;
+      const fProdId = box.freeProductId || box.items[0]?.productId;
+      if (fQty > 0 && fProdId) {
+        extraFreeByProduct.set(fProdId, (extraFreeByProduct.get(fProdId) || 0) + fQty);
+      }
+    });
+
     for (const item of cart) {
       const product = products.find((p) => p.id === item.productId);
       if (!product) continue;
-      const extraSchemeFree =
-        cartSchemeFreeQty > 0 && cartSchemeFreeProductId === item.productId
-          ? cartSchemeFreeQty
-          : 0;
+      const extraSchemeFree = extraFreeByProduct.get(item.productId) || 0;
       const requiredPieces =
         item.cartonQty * item.packSize + item.pieceQty + extraSchemeFree;
       if (requiredPieces > product.totalPieces) {
@@ -1182,31 +1595,29 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       }
     }
 
-    // Also check if free product is NOT in cart items
-    if (
-      cartSchemeFreeQty > 0 &&
-      cartSchemeFreeProductId &&
-      !cart.some((c) => c.productId === cartSchemeFreeProductId)
-    ) {
-      const freeProd = products.find((p) => p.id === cartSchemeFreeProductId);
-      if (freeProd && cartSchemeFreeQty > freeProd.totalPieces) {
-        const availableFormatted = formatStock(freeProd.totalPieces, freeProd.packSize, lang);
-        return {
-          isValid: false,
-          failedItem: freeProd.name,
-          requiredPieces: cartSchemeFreeQty,
-          availablePieces: freeProd.totalPieces,
-          availableFormatted,
-        };
+    // Also check if any free product is NOT in cart items
+    for (const [freeProdId, freeQtyNeeded] of extraFreeByProduct.entries()) {
+      if (!cart.some((c) => c.productId === freeProdId)) {
+        const freeProd = products.find((p) => p.id === freeProdId);
+        if (freeProd && freeQtyNeeded > freeProd.totalPieces) {
+          const availableFormatted = formatStock(freeProd.totalPieces, freeProd.packSize, lang);
+          return {
+            isValid: false,
+            failedItem: freeProd.name,
+            requiredPieces: freeQtyNeeded,
+            availablePieces: freeProd.totalPieces,
+            availableFormatted,
+          };
+        }
       }
     }
 
     return { isValid: true };
-  }, [cart, products, lang, isOldPadBill, cartSchemeFreeQty, cartSchemeFreeProductId]);
+  }, [cart, products, lang, isOldPadBill, cartSchemeFreeQty, cartSchemeFreeProductId, mixBoxes]);
 
   const subtotal = useMemo(() => {
-    return cart.reduce((acc, item) => acc + item.totalAmount, 0);
-  }, [cart]);
+    return calculateSubtotalWithMixBoxes(cart, mixBoxes);
+  }, [cart, mixBoxes]);
 
   // Base total after regular discount, before Smart Settle waiver
   const baseTotalBeforeSmartWaiver = useMemo(() => {
@@ -1384,6 +1795,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         items: finalItems,
+        mixBoxes: mixBoxes.length > 0 ? mixBoxes : undefined,
         subtotal: cart.length > 0 ? subtotal : baseTotalBeforeSmartWaiver,
         discount: cart.length > 0 ? (discount || 0) + effectiveSmartWaiver : effectiveSmartWaiver,
         totalAmount: effectivePadTotal,
@@ -1416,6 +1828,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
       // Reset form
       setCart([]);
+      setMixBoxes([]);
       setCustomRateOpenMap({});
       setSelectedBulkProductIds([]);
       setIsBulkPriceModalOpen(false);
@@ -1510,6 +1923,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       customerName: finalCustomerName,
       customerPhone: customerPhone.trim(),
       items: [...cart],
+      mixBoxes: mixBoxes.length > 0 ? mixBoxes : undefined,
       subtotal,
       discount: totalCombinedDiscount,
       totalAmount: grandTotal,
@@ -1557,6 +1971,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
     // Reset Form & Close Floating Cart Drawer
     setCart([]);
+    setMixBoxes([]);
     setCustomRateOpenMap({});
     setSelectedBulkProductIds([]);
     setIsBulkPriceModalOpen(false);
@@ -1586,7 +2001,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       {/* Compact Top Header Bar with Sleek Mode Switcher (New Sale Bill vs Old Pad Udhar Bill) */}
       <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 shadow-2xs space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
               {isOldPadBill
                 ? lang === 'hi'
@@ -1597,7 +2012,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 : 'New Sale Bill'}
             </h2>
             <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
                 isOldPadBill
                   ? 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800'
                   : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200 dark:border-emerald-800'
@@ -1607,38 +2022,19 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowTopUpiQr(!showTopUpiQr)}
-              className={`px-2.5 py-1.5 rounded-xl border transition active:scale-95 flex items-center gap-1 text-xs font-extrabold ${
-                showTopUpiQr
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
-              }`}
-              title={lang === 'hi' ? 'UPI QR स्कैन पेमेंट दिखाएं' : 'Show UPI QR Scanner'}
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>UPI QR</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsCartOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-slate-800 dark:text-slate-100 transition active:scale-95 flex items-center gap-1.5 text-xs font-extrabold shrink-0"
-            >
-              <ShoppingCart className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>{lang === 'hi' ? 'कार्ट' : 'Cart'}</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-                {cart.length}
-              </span>
-              {totalCartBilledLadi > 0 && (
-                <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-                  ({totalCartBilledLadi}L{cartSchemeFreeQty > 0 ? `+${cartSchemeFreeQty}` : ''})
-                </span>
-              )}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowTopUpiQr(!showTopUpiQr)}
+            className={`px-2.5 py-1.5 rounded-xl border transition active:scale-95 flex items-center gap-1 text-xs font-extrabold shrink-0 whitespace-nowrap ${
+              showTopUpiQr
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
+            }`}
+            title={lang === 'hi' ? 'UPI QR स्कैन पेमेंट दिखाएं' : 'Show UPI QR Scanner'}
+          >
+            <QrCode className="w-3.5 h-3.5 shrink-0" />
+            <span>UPI QR</span>
+          </button>
         </div>
 
         {/* Instant UPI QR Display in Top Bar when toggled */}
@@ -2799,6 +3195,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             type="button"
                             onClick={() => {
                               setCart([]);
+                              setMixBoxes([]);
                               setCustomRateOpenMap({});
                               setSelectedBulkProductIds([]);
                               setIsBulkPriceModalOpen(false);
@@ -2824,15 +3221,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                     {cart.length > 0 && (
                       <div className="px-3.5 py-2 bg-emerald-50/70 dark:bg-emerald-950/30 border-b border-emerald-200/80 dark:border-emerald-800/60 shrink-0 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-extrabold text-slate-700 dark:text-slate-200">
-                            {lang === 'hi' ? 'कुल लड़ी:' : 'Total Ladi:'}
-                          </span>
                           <div className="flex items-center gap-1.5">
-                            {cartSchemeFreeQty > 0 ? (
+                            <span className="font-extrabold text-slate-700 dark:text-slate-200">
+                              {lang === 'hi' ? 'कुल लड़ी:' : 'Total Ladi:'}
+                            </span>
+                            {totalCombinedFreeLadi > 0 ? (
                               <span className="font-black text-xs text-emerald-900 dark:text-emerald-200 bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700 shadow-2xs">
                                 {totalCartBilledLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}{' '}
                                 <span className="text-orange-600 dark:text-orange-400">
-                                  + {cartSchemeFreeQty} {lang === 'hi' ? 'फ्री' : 'Free'}
+                                  + {totalCombinedFreeLadi} {lang === 'hi' ? 'फ्री' : 'Free'}
                                 </span>{' '}
                                 = {totalCartOutLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
                               </span>
@@ -2846,6 +3243,18 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               </span>
                             )}
                           </div>
+
+                          {/* 1-Tap Pack Mix Box Launcher Button */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenMixBoxModal()}
+                            className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-black shadow-2xs flex items-center gap-1 shrink-0 transition active:scale-95"
+                          >
+                            <Package className="w-3.5 h-3.5" />
+                            <span>
+                              {lang === 'hi' ? '📦 Mix Box बनाएं' : '📦 Pack Mix Box'}
+                            </span>
+                          </button>
                         </div>
 
                         {/* Category-wise Ladi Chips + Multi-Select Quick Controls (Select All only visible when >=1 item is selected) */}
@@ -2947,17 +3356,173 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         </div>
                       ) : (
                         <>
+                          {/* PACKED MIX BOXES SECTION (Consolidated as '1 Box Namkeen Mix (ItemA 5, ItemB 5...)' on Invoice & PDF!) */}
+                          {mixBoxes.length > 0 && (
+                            <div className="rounded-xl border-2 border-violet-300 dark:border-violet-700 bg-violet-50/60 dark:bg-violet-950/30 p-2.5 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <Package className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                                  <span className="text-xs font-black text-violet-950 dark:text-violet-200 truncate">
+                                    {lang === 'hi'
+                                      ? `इनवॉइस मिक्स बॉक्स (${mixBoxes.length} Box)`
+                                      : `Packed Mix Boxes on Invoice (${mixBoxes.length})`}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenMixBoxModal()}
+                                  className="px-2 py-0.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-black flex items-center gap-1 shrink-0 transition"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>{lang === 'hi' ? 'नया Box' : 'Add Box'}</span>
+                                </button>
+                              </div>
+
+                              <div className="space-y-2">
+                                {mixBoxes.map((box) => {
+                                  const boxPackedLadi = box.items.reduce(
+                                    (acc, i) => acc + i.pieceQty,
+                                    0
+                                  );
+                                  const breakdownStr = box.items
+                                    .map((i) => `${i.productName} ${i.pieceQty}`)
+                                    .join(', ');
+                                  const autoSum = Math.round(
+                                    box.items.reduce(
+                                      (acc, i) => acc + i.pieceQty * i.originalPiecePrice,
+                                      0
+                                    )
+                                  );
+
+                                  return (
+                                    <div
+                                      key={box.id}
+                                      className="rounded-xl bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800 p-2.5 space-y-2 shadow-2xs"
+                                    >
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="px-1.5 py-0.5 rounded bg-violet-600 text-white text-[10px] font-black">
+                                              1 Box
+                                            </span>
+                                            <h4 className="font-black text-xs text-slate-900 dark:text-white">
+                                              {box.boxName}
+                                            </h4>
+                                            <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300">
+                                              {boxPackedLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                            </span>
+                                            {(box.freeLadiQty || 0) > 0 && (
+                                              <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-orange-500 text-white">
+                                                +{box.freeLadiQty} {lang === 'hi' ? 'लड़ी फ्री' : 'Free'}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 mt-1 leading-snug">
+                                            ({breakdownStr})
+                                          </p>
+                                        </div>
+
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleOpenMixBoxModal({ editBox: box })
+                                            }
+                                            className="px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-700 text-[10px] font-extrabold hover:bg-violet-100 transition"
+                                          >
+                                            {lang === 'hi' ? 'बदलें' : 'Edit'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleRemoveMixBox(box.id)}
+                                            className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[10px] font-extrabold hover:bg-rose-100 transition"
+                                            title={
+                                              lang === 'hi'
+                                                ? 'बॉक्स खोलें (अलग-अलग बिल करें)'
+                                                : 'Unpack box'
+                                            }
+                                          >
+                                            {lang === 'hi' ? 'खोलें' : 'Unpack'}
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {/* Custom Box Rate inline editor */}
+                                      <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                          {lang === 'hi'
+                                            ? `आइटम जोड़: ₹${autoSum.toLocaleString('en-IN')}`
+                                            : `Items Sum: ₹${autoSum.toLocaleString('en-IN')}`}
+                                          {box.customBoxAmount !== autoSum && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleUpdateMixBoxCustomRate(box.id, autoSum)
+                                              }
+                                              className="ml-1.5 text-violet-600 dark:text-violet-400 font-extrabold underline"
+                                            >
+                                              {lang === 'hi' ? 'रीसेट' : 'Reset'}
+                                            </button>
+                                          )}
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="text-[10px] font-extrabold text-violet-800 dark:text-violet-300">
+                                            {lang === 'hi' ? 'बॉक्स रेट ₹:' : 'Box Rate ₹:'}
+                                          </span>
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            value={
+                                              box.customBoxAmount === 0
+                                                ? ''
+                                                : box.customBoxAmount
+                                            }
+                                            placeholder="0"
+                                            onChange={(e) =>
+                                              handleUpdateMixBoxCustomRate(
+                                                box.id,
+                                                parseFloat(e.target.value) || 0
+                                              )
+                                            }
+                                            className="w-24 bg-violet-50/70 dark:bg-slate-800 border border-violet-300 dark:border-violet-700 rounded-lg px-2 py-1 text-xs font-black text-right text-violet-900 dark:text-violet-200 focus:outline-none focus:border-violet-600"
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
                           {/* Cart Items List with Always-Visible Checkbox next to each item */}
                           <div className="space-y-2">
                             {cart.map((item) => {
                               const product = products.find((p) => p.id === item.productId);
                               const availablePieces = product ? product.totalPieces : 0;
                               const extraFreeForThisItem =
-                                cartSchemeFreeQty > 0 && cartSchemeFreeProductId === item.productId
+                                (cartSchemeFreeQty > 0 && cartSchemeFreeProductId === item.productId
                                   ? cartSchemeFreeQty
-                                  : 0;
+                                  : 0) +
+                                mixBoxes.reduce((acc, b) => {
+                                  const fQty = b.freeLadiQty || 0;
+                                  const fProd = b.freeProductId || b.items[0]?.productId;
+                                  return fQty > 0 && fProd === item.productId ? acc + fQty : acc;
+                                }, 0);
                               const itemTotalLadi =
                                 item.cartonQty * item.packSize + item.pieceQty;
+                              const packedInMixBoxLadi = Math.min(
+                                itemTotalLadi,
+                                packedLadiByProductMap.get(item.productId) || 0
+                              );
+                              const looseUnpackedLadi = Math.max(
+                                0,
+                                itemTotalLadi - packedInMixBoxLadi
+                              );
+                              const looseUnpackedAmount = Math.round(
+                                looseUnpackedLadi * getEffectiveCartItemLadiPrice(item)
+                              );
                               const totalOutForThisItem = itemTotalLadi + extraFreeForThisItem;
                               const isExceeded =
                                 !isOldPadBill && totalOutForThisItem > availablePieces;
@@ -3050,6 +3615,19 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                             </strong>
                                           </span>
                                         </div>
+                                        {packedInMixBoxLadi > 0 && (
+                                          <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
+                                              {looseUnpackedLadi > 0
+                                                ? lang === 'hi'
+                                                  ? `📦 ${packedInMixBoxLadi} लड़ी Mix Box में • 🧾 ${looseUnpackedLadi} लड़ी अलग बिल (₹${looseUnpackedAmount})`
+                                                  : `📦 ${packedInMixBoxLadi}L in Mix Box • 🧾 ${looseUnpackedLadi}L Separate (₹${looseUnpackedAmount})`
+                                                : lang === 'hi'
+                                                ? `📦 सभी ${packedInMixBoxLadi} लड़ी Mix Box में पैक`
+                                                : `📦 All ${packedInMixBoxLadi} Ladi Packed in Mix Box`}
+                                            </span>
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
 
@@ -3608,14 +4186,28 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
+                              onClick={() =>
+                                handleOpenMixBoxModal({
+                                  fromSelectedIds: selectedBulkProductIds,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-xl bg-violet-100 text-violet-900 hover:bg-white font-black text-xs shadow-xs active:scale-95 transition flex items-center gap-1"
+                            >
+                              <Package className="w-3.5 h-3.5" />
+                              <span>
+                                {lang === 'hi' ? 'Mix Box' : 'Pack Box'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setIsBulkPriceModalOpen(true)}
-                              className="px-3 py-1.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 font-black text-xs shadow-xs active:scale-95 transition flex items-center gap-1.5"
+                              className="px-2.5 py-1.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 font-black text-xs shadow-xs active:scale-95 transition flex items-center gap-1"
                             >
                               <Tag className="w-3.5 h-3.5" />
                               <span>
                                 {lang === 'hi'
-                                  ? 'Bulk Price Edit (भाव बदलें)'
-                                  : 'Bulk Price Edit'}
+                                  ? 'भाव बदलें'
+                                  : 'Bulk Rate'}
                               </span>
                             </button>
                             <button
@@ -3984,6 +4576,511 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                         </button>
                       </div>
                     </div>
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>
+
+            {/* MIX BOX BUILDER MODAL (Pack e.g. 20 Ladi out of 25 Namkeen Ladi into '1 Box Namkeen Mix' with Scheme & Custom Box Rate, leaving 5 Ladi billed separately) */}
+            <AnimatePresence>
+              {isMixBoxModalOpen && (
+                <div
+                  onClick={() => setIsMixBoxModalOpen(false)}
+                  className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 sm:p-4"
+                >
+                  <motion.div
+                    onClick={(e) => e.stopPropagation()}
+                    initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                    className="w-full max-w-md max-h-[92vh] bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-violet-200 dark:border-violet-800 overflow-hidden flex flex-col"
+                  >
+                    {/* Modal Header */}
+                    <div className="p-3.5 bg-gradient-to-r from-violet-600 to-indigo-700 text-white flex items-center justify-between shrink-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                          <Package className="w-4.5 h-4.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="font-black text-sm truncate">
+                            {editingMixBoxId
+                              ? lang === 'hi'
+                                ? 'Mix Box एडिट करें'
+                                : 'Edit Mix Box'
+                              : lang === 'hi'
+                              ? '📦 Mix Box बनाएं (इनवॉइस के लिए)'
+                              : '📦 Pack Mix Box for Invoice'}
+                          </h3>
+                          <p className="text-[10px] text-violet-100 font-semibold truncate">
+                            {lang === 'hi'
+                              ? 'PDF बिल में 1 Box दिखेगा (ब्रैकेट में आइटम) और बाकी लड़ी अलग बिल होंगी'
+                              : 'Consolidates packed ladi into 1 Box on PDF & bills remaining separately'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsMixBoxModalOpen(false)}
+                        className="p-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {(() => {
+                      const otherBoxes = editingMixBoxId
+                        ? mixBoxes.filter((b) => b.id !== editingMixBoxId)
+                        : mixBoxes;
+                      const otherPackedMap = getPackedLadiByProductMap(otherBoxes);
+
+                      const modalItems = cart
+                        .map((item) => {
+                          const totalLadi = item.cartonQty * item.packSize + item.pieceQty;
+                          const alreadyPacked = otherPackedMap.get(item.productId) || 0;
+                          const maxAvailable = Math.max(0, totalLadi - alreadyPacked);
+                          const cat = getCartItemCategory(item.productId);
+                          const allocated = Math.max(
+                            0,
+                            Math.min(maxAvailable, mixBoxAllocations[item.productId] || 0)
+                          );
+                          const effectiveRate =
+                            Math.round(getEffectiveCartItemLadiPrice(item) * 100) / 100;
+                          return {
+                            item,
+                            category: cat,
+                            totalLadi,
+                            maxAvailable,
+                            allocated,
+                            remainingLoose: Math.max(0, maxAvailable - allocated),
+                            effectiveRate,
+                          };
+                        })
+                        .filter((entry) => {
+                          if (entry.maxAvailable <= 0) return false;
+                          if (mixBoxCategoryFilter !== 'all') {
+                            return entry.category === mixBoxCategoryFilter;
+                          }
+                          return true;
+                        });
+
+                      const totalAvailableInFilter = modalItems.reduce(
+                        (acc, e) => acc + e.maxAvailable,
+                        0
+                      );
+                      const totalAllocatedLadi = Object.entries(mixBoxAllocations).reduce(
+                        (acc, [prodId, qty]) => {
+                          const cartIt = cart.find((c) => c.productId === prodId);
+                          if (!cartIt) return acc;
+                          const tot = cartIt.cartonQty * cartIt.packSize + cartIt.pieceQty;
+                          const alr = otherPackedMap.get(prodId) || 0;
+                          const maxAv = Math.max(0, tot - alr);
+                          return acc + Math.max(0, Math.min(maxAv, qty || 0));
+                        },
+                        0
+                      );
+                      const remainingLooseInFilter = Math.max(
+                        0,
+                        totalAvailableInFilter -
+                          modalItems.reduce((acc, e) => acc + e.allocated, 0)
+                      );
+                      const autoCalculatedSum = computeAllocationsDefaultSum(mixBoxAllocations);
+                      const activeComponentsPreview = cart
+                        .map((c) => {
+                          const tot = c.cartonQty * c.packSize + c.pieceQty;
+                          const alr = otherPackedMap.get(c.productId) || 0;
+                          const maxAv = Math.max(0, tot - alr);
+                          const alloc = Math.max(
+                            0,
+                            Math.min(maxAv, mixBoxAllocations[c.productId] || 0)
+                          );
+                          return { name: c.productName, qty: alloc };
+                        })
+                        .filter((x) => x.qty > 0);
+
+                      return (
+                        <>
+                          <div className="p-3.5 overflow-y-auto flex-1 space-y-3">
+                            {/* Step 1: Category Filter Pills (e.g. Namkeen: 25 Ladi, Snacks: 15 Ladi) */}
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-black text-slate-700 dark:text-slate-200 block">
+                                {lang === 'hi'
+                                  ? '1. किस कैटेगरी का Mix Box बनाना है?'
+                                  : '1. Choose Category to Pack:'}
+                              </label>
+                              <div className="flex flex-wrap gap-1.5">
+                                {cartCategoryBreakdown.map((catInfo) => {
+                                  const catUnpacked = cart.reduce((acc, c) => {
+                                    if (getCartItemCategory(c.productId) !== catInfo.category)
+                                      return acc;
+                                    const tot = c.cartonQty * c.packSize + c.pieceQty;
+                                    const alr = otherPackedMap.get(c.productId) || 0;
+                                    return acc + Math.max(0, tot - alr);
+                                  }, 0);
+                                  const isSelectedCat = mixBoxCategoryFilter === catInfo.category;
+                                  return (
+                                    <button
+                                      key={catInfo.category}
+                                      type="button"
+                                      onClick={() => handleChangeMixBoxCategory(catInfo.category)}
+                                      className={`px-2.5 py-1 rounded-xl text-[11px] font-black border transition flex items-center gap-1 ${
+                                        isSelectedCat
+                                          ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-violet-400'
+                                      }`}
+                                    >
+                                      <span>{catInfo.category}</span>
+                                      <span
+                                        className={`px-1.5 py-0.2 rounded text-[10px] ${
+                                          isSelectedCat
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-white dark:bg-slate-900 text-violet-700 dark:text-violet-300'
+                                        }`}
+                                      >
+                                        {catUnpacked} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                                <button
+                                  type="button"
+                                  onClick={() => handleChangeMixBoxCategory('all')}
+                                  className={`px-2.5 py-1 rounded-xl text-[11px] font-black border transition ${
+                                    mixBoxCategoryFilter === 'all'
+                                      ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                                  }`}
+                                >
+                                  {lang === 'hi' ? 'सभी आइटम (All)' : 'All Cart Items'}
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Step 2: Quick Target Ladi Size (e.g. 12 Ladi Box, 20 Ladi Box, 24 Ladi Box) + Box Name */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="text-[11px] font-black text-slate-700 dark:text-slate-200 block mb-1">
+                                  {lang === 'hi'
+                                    ? '2. बॉक्स का नाम (इनवॉइस पर दिखेगा):'
+                                    : '2. Box Name on Invoice:'}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={mixBoxNameInput}
+                                  onChange={(e) => setMixBoxNameInput(e.target.value)}
+                                  placeholder={
+                                    lang === 'hi' ? 'जैसे: Namkeen Mix' : 'e.g. Namkeen Mix'
+                                  }
+                                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-1.5 text-xs font-black text-slate-900 dark:text-white focus:outline-none focus:border-violet-600"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] font-black text-slate-700 dark:text-slate-200 block mb-1">
+                                  {lang === 'hi'
+                                    ? 'कितनी लड़ी का बॉक्स बनाना है?'
+                                    : 'Target Ladi in Box:'}
+                                </label>
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {[12, 20, 24, 30].map((presetSize) => (
+                                    <button
+                                      key={presetSize}
+                                      type="button"
+                                      onClick={() => handleApplyMixBoxTargetCount(presetSize)}
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-black border transition ${
+                                        totalAllocatedLadi === presetSize
+                                          ? 'bg-violet-600 text-white border-violet-600'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-violet-400'
+                                      }`}
+                                    >
+                                      {presetSize}L
+                                    </button>
+                                  ))}
+                                  {totalAvailableInFilter > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleApplyMixBoxTargetCount(totalAvailableInFilter)
+                                      }
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-black border transition ${
+                                        totalAllocatedLadi === totalAvailableInFilter
+                                          ? 'bg-emerald-600 text-white border-emerald-600'
+                                          : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                      }`}
+                                    >
+                                      {lang === 'hi'
+                                        ? `सब (${totalAvailableInFilter}L)`
+                                        : `All (${totalAvailableInFilter}L)`}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Step 3: Per-Item Ladi Allocation inside Box vs Loose Billed */}
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="font-black text-slate-700 dark:text-slate-200">
+                                  {lang === 'hi'
+                                    ? '3. बॉक्स में कौन-सी कितनी लड़ी रखनी है:'
+                                    : '3. Ladi inside Box vs Loose Billed:'}
+                                </span>
+                                <span className="font-black text-violet-700 dark:text-violet-300">
+                                  {lang === 'hi'
+                                    ? `बॉक्स में: ${totalAllocatedLadi} लड़ी • अलग बिल: ${remainingLooseInFilter} लड़ी`
+                                    : `In Box: ${totalAllocatedLadi}L • Separate: ${remainingLooseInFilter}L`}
+                                </span>
+                              </div>
+
+                              <div className="max-h-44 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                                {modalItems.length === 0 ? (
+                                  <p className="text-center py-4 text-xs font-bold text-slate-400">
+                                    {lang === 'hi'
+                                      ? 'इस कैटेगरी की सभी लड़ी पहले से बॉक्स में पैक हैं।'
+                                      : 'All ladi in this category are already packed.'}
+                                  </p>
+                                ) : (
+                                  modalItems.map((entry) => (
+                                    <div
+                                      key={entry.item.productId}
+                                      className={`p-2 rounded-xl border flex items-center justify-between gap-2 text-xs transition ${
+                                        entry.allocated > 0
+                                          ? 'bg-white dark:bg-slate-900 border-violet-300 dark:border-violet-700'
+                                          : 'bg-slate-100/70 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800 opacity-75'
+                                      }`}
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div className="font-extrabold text-slate-900 dark:text-white truncate">
+                                          {entry.item.productName}
+                                        </div>
+                                        <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+                                          <span>
+                                            {lang === 'hi' ? 'उपलब्ध:' : 'Cart:'}{' '}
+                                            <strong>{entry.maxAvailable}L</strong> (₹
+                                            {entry.effectiveRate}/L)
+                                          </span>
+                                          {entry.remainingLoose > 0 && (
+                                            <span className="text-amber-700 dark:text-amber-400 font-bold">
+                                              • {lang === 'hi' ? 'अलग बिल:' : 'Loose:'}{' '}
+                                              {entry.remainingLoose}L
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleUpdateMixBoxItemLadi(
+                                              entry.item.productId,
+                                              entry.allocated - 1,
+                                              entry.maxAvailable
+                                            )
+                                          }
+                                          className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-black text-xs flex items-center justify-center"
+                                        >
+                                          -
+                                        </button>
+                                        <input
+                                          type="number"
+                                          min="0"
+                                          max={entry.maxAvailable}
+                                          value={entry.allocated === 0 ? '' : entry.allocated}
+                                          placeholder="0"
+                                          onChange={(e) =>
+                                            handleUpdateMixBoxItemLadi(
+                                              entry.item.productId,
+                                              parseInt(e.target.value) || 0,
+                                              entry.maxAvailable
+                                            )
+                                          }
+                                          className="w-11 bg-violet-50 dark:bg-slate-800 border border-violet-300 dark:border-violet-700 rounded-lg py-0.5 text-center font-black text-xs text-violet-900 dark:text-violet-200"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleUpdateMixBoxItemLadi(
+                                              entry.item.productId,
+                                              entry.allocated + 1,
+                                              entry.maxAvailable
+                                            )
+                                          }
+                                          className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 font-black text-xs flex items-center justify-center"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Step 4: Box Scheme Free Ladi (e.g., 20 Ladi Mix Box par +1 Ladi Free) */}
+                            <div className="rounded-xl border border-orange-200 dark:border-orange-800/70 bg-orange-50/60 dark:bg-orange-950/25 p-2.5 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-black text-orange-900 dark:text-orange-200 flex items-center gap-1">
+                                  <Gift className="w-3.5 h-3.5 text-orange-600" />
+                                  <span>
+                                    {lang === 'hi'
+                                      ? '4. इस बॉक्स पर स्कीम / फ्री लड़ी:'
+                                      : '4. Scheme Free Ladi on this Box:'}
+                                  </span>
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {[0, 1, 2].map((fCount) => (
+                                    <button
+                                      key={fCount}
+                                      type="button"
+                                      onClick={() => setMixBoxFreeQtyInput(fCount)}
+                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${
+                                        mixBoxFreeQtyInput === fCount
+                                          ? 'bg-orange-600 text-white border-orange-600'
+                                          : 'bg-white dark:bg-slate-900 text-orange-800 dark:text-orange-300 border-orange-300 dark:border-orange-700'
+                                      }`}
+                                    >
+                                      {fCount === 0
+                                        ? lang === 'hi'
+                                          ? 'कोई नहीं (0)'
+                                          : 'None (0)'
+                                        : `+${fCount} Free`}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {mixBoxFreeQtyInput > 0 && !isOldPadBill && (
+                                <div className="flex items-center justify-between gap-2 pt-1 border-t border-orange-200/60 dark:border-orange-800/50">
+                                  <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                    {lang === 'hi'
+                                      ? 'फ्री लड़ी किस स्टॉक से काटें:'
+                                      : 'Deduct free stock from:'}
+                                  </span>
+                                  <select
+                                    value={mixBoxFreeProductIdInput}
+                                    onChange={(e) => setMixBoxFreeProductIdInput(e.target.value)}
+                                    className="bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900 dark:text-white max-w-[180px]"
+                                  >
+                                    {cart.map((c) => (
+                                      <option key={c.productId} value={c.productId}>
+                                        {c.productName}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Step 5: Custom Box Rate (₹) */}
+                            <div className="rounded-xl border-2 border-violet-300 dark:border-violet-700 bg-violet-50/50 dark:bg-violet-950/30 p-2.5 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <label className="text-xs font-black text-slate-900 dark:text-white block">
+                                    {lang === 'hi'
+                                      ? '5. इस Mix Box का कस्टम रेट (₹):'
+                                      : '5. Custom Box Rate (₹):'}
+                                  </label>
+                                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                    {lang === 'hi'
+                                      ? `लड़ी के हिसाब से जोड़: ₹${autoCalculatedSum}`
+                                      : `Calculated from Ladi rates: ₹${autoCalculatedSum}`}
+                                    {isMixBoxRateManuallyEdited && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setMixBoxCustomRateInput(String(autoCalculatedSum));
+                                          setIsMixBoxRateManuallyEdited(false);
+                                        }}
+                                        className="ml-1.5 text-violet-600 dark:text-violet-400 font-black underline"
+                                      >
+                                        {lang === 'hi' ? 'डिफ़ॉल्ट ₹' + autoCalculatedSum : 'Reset'}
+                                      </button>
+                                    )}
+                                  </span>
+                                </div>
+
+                                <div className="relative w-28">
+                                  <span className="absolute left-2.5 top-1.5 text-sm font-black text-violet-600">
+                                    ₹
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={mixBoxCustomRateInput}
+                                    onChange={(e) => {
+                                      setMixBoxCustomRateInput(e.target.value);
+                                      setIsMixBoxRateManuallyEdited(true);
+                                    }}
+                                    className="w-full pl-6 pr-2.5 py-1.5 bg-white dark:bg-slate-900 border-2 border-violet-400 dark:border-violet-600 rounded-xl text-sm font-black text-right text-slate-900 dark:text-white focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Live PDF Invoice Line Preview */}
+                            {activeComponentsPreview.length > 0 && (
+                              <div className="rounded-xl bg-slate-900 text-white p-2.5 space-y-1">
+                                <div className="flex items-center justify-between text-[10px] text-emerald-300 font-black uppercase tracking-wider">
+                                  <span>
+                                    {lang === 'hi'
+                                      ? '📄 PDF इनवॉइस पर ऐसे दिखेगा:'
+                                      : '📄 PDF Invoice Preview:'}
+                                  </span>
+                                  <span>
+                                    ₹
+                                    {(
+                                      parseFloat(mixBoxCustomRateInput) || autoCalculatedSum
+                                    ).toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] font-bold text-slate-100 leading-snug">
+                                  1 Box {mixBoxNameInput.trim() || 'Mix Box'} (
+                                  {activeComponentsPreview
+                                    .map((c) => `${c.name} ${c.qty}`)
+                                    .join(', ')}
+                                  )
+                                  {mixBoxFreeQtyInput > 0
+                                    ? ` [+${mixBoxFreeQtyInput} Ladi Free]`
+                                    : ''}
+                                </p>
+                                {remainingLooseInFilter > 0 && (
+                                  <p className="text-[10px] text-amber-300 font-semibold">
+                                    {lang === 'hi'
+                                      ? `+ बाकी बची ${remainingLooseInFilter} लड़ी इनवॉइस में अलग से बिल होंगी।`
+                                      : `+ Remaining ${remainingLooseInFilter} loose Ladi will be billed on separate rows.`}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Modal Footer */}
+                          <div className="p-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setIsMixBoxModalOpen(false)}
+                              className="px-3.5 py-2.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs"
+                            >
+                              {lang === 'hi' ? 'रद्द करें' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveMixBoxFromModal}
+                              className="flex-1 py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-black text-xs shadow-md active:scale-95 transition flex items-center justify-center gap-1.5"
+                            >
+                              <Check className="w-4 h-4" />
+                              <span>
+                                {lang === 'hi'
+                                  ? `1 Box ${
+                                      mixBoxNameInput.trim() || 'Mix'
+                                    } (${totalAllocatedLadi} लड़ी) पैक करें`
+                                  : `Save 1 Box (${totalAllocatedLadi} Ladi)`}
+                              </span>
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </motion.div>
                 </div>
               )}

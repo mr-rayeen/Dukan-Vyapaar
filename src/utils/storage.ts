@@ -59,7 +59,7 @@ export const PROVIDED_UPI_QR_PATH =
 
 export const DEFAULT_SETTINGS: ShopSettings = {
   shopName: 'Shree Krishna Traders & Store',
-  tagline: 'Wholesale & Retail Groceries | थोक एवं फुटकर विक्रेता',
+  tagline: 'Wholesale & Retail Groceries',
   phone: '9044432619',
   address: 'Shop No. 14, Main Mandi Bazar, Kanpur',
   gstNumber: '09AAACH7409R1ZZ',
@@ -533,6 +533,12 @@ export function getStoredSettings(): ShopSettings {
     }
     if (!parsed.customQrImage) {
       parsed.customQrImage = PROVIDED_UPI_QR_PATH;
+      modified = true;
+    }
+    if (parsed.tagline && parsed.tagline.includes('थोक एवं फुटकर विक्रेता')) {
+      parsed.tagline =
+        parsed.tagline.replace(/\s*\|\s*थोक एवं फुटकर विक्रेता/g, '').trim() ||
+        'Wholesale & Retail Groceries';
       modified = true;
     }
     if (modified) {

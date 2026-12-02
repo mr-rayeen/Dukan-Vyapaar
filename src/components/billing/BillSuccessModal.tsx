@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bill, ShopSettings } from '../../types';
 import { generateBillPDF } from '../../utils/pdfGenerator';
 import { formatThermalReceiptText, printReceiptViaBrowser, shareViaWhatsApp } from '../../utils/printerService';
+import { getBillInvoiceDisplayRows } from '../../utils/mixBoxUtils';
 import { UpiQrScannerCard } from './UpiQrScannerCard';
 import {
   CheckCircle,
@@ -221,33 +222,35 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
               <span className="font-semibold text-slate-700 dark:text-slate-300">{bill.items.length} products</span>
             </div>
 
-            {/* Items Breakdown */}
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">
-              {bill.items.map((item, idx) => {
-                let qtyText = '';
-                if (item.cartonQty > 0 && item.pieceQty > 0) {
-                  qtyText = `${item.cartonQty} Box + ${item.pieceQty} Ladi`;
-                } else if (item.cartonQty > 0) {
-                  qtyText = `${item.cartonQty} Box`;
-                } else {
-                  qtyText = `${item.pieceQty} Ladi`;
-                }
-                const freeLadi = item.freePieceQty || 0;
-                return (
-                  <div key={idx} className="flex justify-between text-[11px] gap-2">
-                    <span className="text-slate-700 dark:text-slate-300 truncate max-w-[215px]">
-                      {item.productName}{' '}
-                      <span className="text-slate-500 dark:text-slate-400 font-semibold">
-                        ({qtyText}
-                        {freeLadi > 0 ? ` + ${freeLadi} Free` : ''})
-                      </span>
+            {/* Items Breakdown (Consolidated Mix Boxes + Remaining Loose Items) */}
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1.5">
+              {getBillInvoiceDisplayRows(bill).map((row, idx) => (
+                <div
+                  key={row.id || idx}
+                  className={`flex justify-between text-[11px] gap-2 ${
+                    row.isMixBox
+                      ? 'p-1.5 rounded-lg bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70'
+                      : ''
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-bold text-slate-800 dark:text-slate-200 break-words">
+                      {row.isMixBox ? `📦 ${row.shortTitle}` : row.title}{' '}
                     </span>
-                    <span className="font-bold text-slate-900 dark:text-white shrink-0">
-                      ₹{item.totalAmount}
+                    {row.isMixBox && row.bracketBreakdown && (
+                      <span className="text-[10px] text-indigo-700 dark:text-indigo-300 font-semibold block">
+                        ({row.bracketBreakdown})
+                      </span>
+                    )}
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                      ({row.qtyText})
                     </span>
                   </div>
-                );
-              })}
+                  <span className="font-black text-slate-900 dark:text-white shrink-0">
+                    ₹{row.amount}
+                  </span>
+                </div>
+              ))}
 
               {(bill.cartSchemeFreeQty || 0) > 0 && (
                 <div className="flex justify-between text-[11px] gap-2 pt-1 border-t border-dashed border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-400 font-extrabold">

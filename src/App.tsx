@@ -58,6 +58,7 @@ import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { decomposePieces, isLowStock } from './utils/stockLogic';
 import { generateUniqueId } from './utils/idGenerator';
 import { StockAuditAdjustmentItem } from './components/inventory/StockAuditModal';
+import { MergeGroupPayload } from './components/inventory/MergeProductsModal';
 
 export default function App() {
   // Persistence state
@@ -514,6 +515,40 @@ export default function App() {
               };
             }
             return p;
+          });
+        }
+
+        // Deduct Mix Box scheme free ladi if any mix box has free ladi
+        if (newBill.mixBoxes && newBill.mixBoxes.length > 0) {
+          newBill.mixBoxes.forEach((box) => {
+            const boxFreeQty = box.freeLadiQty || 0;
+            const freeProdId = box.freeProductId || box.items[0]?.productId;
+            if (boxFreeQty > 0 && freeProdId) {
+              updatedProducts = updatedProducts.map((p) => {
+                if (p.id === freeProdId) {
+                  const newTotalPieces = Math.max(0, p.totalPieces - boxFreeQty);
+                  newMovements.push({
+                    id: generateUniqueId(`mov-mixbox-${p.id}`),
+                    productId: p.id,
+                    productName: p.name,
+                    type: 'sale',
+                    cartonQty: 0,
+                    pieceQty: boxFreeQty,
+                    totalPiecesDelta: -boxFreeQty,
+                    remainingTotalPieces: newTotalPieces,
+                    referenceId: newBill.billNumber,
+                    notes: `Mix Box (${box.boxName}) Scheme Free: +${boxFreeQty} Ladi FREE`,
+                    timestamp: newBill.createdAt,
+                  });
+                  return {
+                    ...p,
+                    totalPieces: newTotalPieces,
+                    updatedAt: new Date().toISOString(),
+                  };
+                }
+                return p;
+              });
+            }
           });
         }
 
@@ -989,6 +1024,170 @@ export default function App() {
     }
   };
 
+  // Merge duplicate or manually selected stock items into a single product after user reviews final name
+  const handleMergeProductGroups = (groups: MergeGroupPayload[]) => {
+    try {
+      if (!groups || groups.length === 0) return;
+
+      const nowIso = new Date().toISOString();
+      let nextProducts = [...products];
+      let nextBills = [...bills];
+      let nextMovements = [...movements];
+      const newMergeMovements: StockMovement[] = [];
+      let totalMergedGroups = 0;
+      let totalMergedItems = 0;
+      const mergedFinalNames: string[] = [];
+
+      groups.forEach((grp) => {
+        const sourceItems = nextProducts.filter((p) => grp.sourceProductIds.includes(p.id));
+        if (sourceItems.length < 2) return;
+
+        const targetProd =
+          sourceItems.find((p) => p.id === grp.targetProductId) || sourceItems[0];
+        const targetId = targetProd.id;
+        const removedIds = sourceItems.filter((p) => p.id !== targetId).map((p) => p.id);
+        const removedIdSet = new Set(removedIds);
+
+        const combinedTotalPieces = sourceItems.reduce(
+          (sum, p) => sum + (p.totalPieces || 0),
+          0
+        );
+
+        // Combine all unique images across merged products
+        const imgSet = new Set<string>();
+        sourceItems.forEach((p) => {
+          getProductImages(p).forEach((imgUrl) => {
+            if (imgUrl) imgSet.add(imgUrl);
+          });
+        });
+        const combinedImages = Array.from(imgSet);
+        const finalCleanName = (grp.finalName || targetProd.name).trim();
+        const finalPackSize = Math.max(1, grp.finalPackSize || targetProd.packSize || 12);
+
+        // Update surviving product and remove duplicates
+        nextProducts = nextProducts
+          .filter((p) => !removedIdSet.has(p.id))
+          .map((p) =>
+            p.id === targetId
+              ? {
+                  ...p,
+                  name: finalCleanName,
+                  hindiName: grp.finalHindiName || p.hindiName,
+                  category: grp.finalCategory || p.category,
+                  packSize: finalPackSize,
+                  totalPieces: combinedTotalPieces,
+                  salePriceCarton:
+                    grp.finalSalePriceCarton !== undefined
+                      ? grp.finalSalePriceCarton
+                      : p.salePriceCarton,
+                  salePricePiece:
+                    grp.finalSalePricePiece !== undefined
+                      ? grp.finalSalePricePiece
+                      : p.salePricePiece,
+                  purchaseRateCarton:
+                    grp.finalPurchaseRateCarton !== undefined
+                      ? grp.finalPurchaseRateCarton
+                      : p.purchaseRateCarton,
+                  image: combinedImages[0] || p.image,
+                  images: combinedImages.length > 0 ? combinedImages : p.images,
+                  updatedAt: nowIso,
+                }
+              : p
+          );
+
+        // Update productId references in bills so future bill edits affect the merged product
+        nextBills = nextBills.map((b) => {
+          let billChanged = false;
+          const updatedItems = b.items.map((it) => {
+            if (removedIdSet.has(it.productId)) {
+              billChanged = true;
+              return {
+                ...it,
+                productId: targetId,
+              };
+            }
+            return it;
+          });
+          const updatedSchemeId =
+            b.cartSchemeFreeProductId && removedIdSet.has(b.cartSchemeFreeProductId)
+              ? targetId
+              : b.cartSchemeFreeProductId;
+          if (updatedSchemeId !== b.cartSchemeFreeProductId) {
+            billChanged = true;
+          }
+          return billChanged
+            ? {
+                ...b,
+                items: updatedItems,
+                cartSchemeFreeProductId: updatedSchemeId,
+              }
+            : b;
+        });
+
+        // Re-link historical stock movements from removed IDs to targetId
+        nextMovements = nextMovements.map((m) =>
+          removedIdSet.has(m.productId)
+            ? {
+                ...m,
+                productId: targetId,
+                productName: finalCleanName,
+              }
+            : m
+        );
+
+        const { cartons: mergedBoxes, loosePieces: mergedLoose } = decomposePieces(
+          combinedTotalPieces,
+          finalPackSize
+        );
+        const oldPartsDesc = sourceItems
+          .map((s) => `"${s.name}" (${s.totalPieces}L)`)
+          .join(' + ');
+
+        newMergeMovements.push({
+          id: generateUniqueId(`mov-merge-${targetId}`),
+          productId: targetId,
+          productName: finalCleanName,
+          type: 'adjustment',
+          cartonQty: mergedBoxes,
+          pieceQty: mergedLoose,
+          totalPiecesDelta: combinedTotalPieces - targetProd.totalPieces,
+          remainingTotalPieces: combinedTotalPieces,
+          notes: `Merged ${sourceItems.length} stocks (${oldPartsDesc}) → "${finalCleanName}" (${combinedTotalPieces} Ladi)`,
+          timestamp: nowIso,
+        });
+
+        totalMergedGroups += 1;
+        totalMergedItems += sourceItems.length;
+        mergedFinalNames.push(`"${finalCleanName}" (${combinedTotalPieces} Ladi)`);
+      });
+
+      if (totalMergedGroups === 0) return;
+
+      const updatedMovementsList = [...newMergeMovements, ...nextMovements];
+      setProducts(nextProducts);
+      saveStoredProducts(nextProducts);
+      setBills(nextBills);
+      saveStoredBills(nextBills);
+      setMovements(updatedMovementsList);
+      saveStoredMovements(updatedMovementsList);
+
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `✨ ${totalMergedItems} स्टॉक आइटम सफलतापूर्वक मर्ज हो गए!`
+            : `✨ Merged ${totalMergedItems} Stock Items Successfully!`,
+        message: mergedFinalNames.slice(0, 3).join(' • '),
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'स्टॉक मर्ज करने में त्रुटि' : 'Failed to Merge Stocks',
+        message: err?.message || 'Error merging products',
+      });
+    }
+  };
+
   // Handle Physical Stock Audit & Automatically Log Differences as 'adjustment' Movements
   const handleCommitStockAudit = (
     adjustments: StockAuditAdjustmentItem[],
@@ -1163,6 +1362,39 @@ export default function App() {
           });
         }
 
+        if (billToDelete.mixBoxes && billToDelete.mixBoxes.length > 0) {
+          billToDelete.mixBoxes.forEach((box) => {
+            const boxFreeQty = box.freeLadiQty || 0;
+            const freeProdId = box.freeProductId || box.items[0]?.productId;
+            if (boxFreeQty > 0 && freeProdId) {
+              updatedProducts = updatedProducts.map((p) => {
+                if (p.id === freeProdId) {
+                  const restoredTotal = p.totalPieces + boxFreeQty;
+                  newMovements.push({
+                    id: generateUniqueId(`mov-mixbox-restore-${p.id}`),
+                    productId: p.id,
+                    productName: p.name,
+                    type: 'adjustment',
+                    cartonQty: 0,
+                    pieceQty: boxFreeQty,
+                    totalPiecesDelta: boxFreeQty,
+                    remainingTotalPieces: restoredTotal,
+                    referenceId: billToDelete.billNumber,
+                    notes: `Bill Cancelled (Mix Box Scheme Free Restored): ${billToDelete.billNumber}`,
+                    timestamp: new Date().toISOString(),
+                  });
+                  return {
+                    ...p,
+                    totalPieces: restoredTotal,
+                    updatedAt: new Date().toISOString(),
+                  };
+                }
+                return p;
+              });
+            }
+          });
+        }
+
         const updatedMovements = [...newMovements, ...movements];
         setProducts(updatedProducts);
         setMovements(updatedMovements);
@@ -1231,6 +1463,15 @@ export default function App() {
             (stockDeltaMap.get(oldBill.cartSchemeFreeProductId) || 0) + (oldBill.cartSchemeFreeQty || 0)
           );
         }
+        if (oldBill.mixBoxes && oldBill.mixBoxes.length > 0) {
+          oldBill.mixBoxes.forEach((box) => {
+            const boxFreeQty = box.freeLadiQty || 0;
+            const freeProdId = box.freeProductId || box.items[0]?.productId;
+            if (boxFreeQty > 0 && freeProdId) {
+              stockDeltaMap.set(freeProdId, (stockDeltaMap.get(freeProdId) || 0) + boxFreeQty);
+            }
+          });
+        }
       }
 
       // Step 2: Apply new stock deduction (if updated bill deducts stock)
@@ -1245,6 +1486,15 @@ export default function App() {
             updatedBill.cartSchemeFreeProductId,
             (stockDeltaMap.get(updatedBill.cartSchemeFreeProductId) || 0) - (updatedBill.cartSchemeFreeQty || 0)
           );
+        }
+        if (updatedBill.mixBoxes && updatedBill.mixBoxes.length > 0) {
+          updatedBill.mixBoxes.forEach((box) => {
+            const boxFreeQty = box.freeLadiQty || 0;
+            const freeProdId = box.freeProductId || box.items[0]?.productId;
+            if (boxFreeQty > 0 && freeProdId) {
+              stockDeltaMap.set(freeProdId, (stockDeltaMap.get(freeProdId) || 0) - boxFreeQty);
+            }
+          });
         }
       }
 
@@ -2214,6 +2464,7 @@ export default function App() {
                           onBulkDeleteProducts={handleBulkDeleteProducts}
                           onBulkUpdateCategory={handleBulkUpdateCategory}
                           onCommitStockAudit={handleCommitStockAudit}
+                          onMergeProductGroups={handleMergeProductGroups}
                           onUpdateProductImage={handleUpdateProductImage}
                         />
                       )}

@@ -7,7 +7,13 @@ import {
   getProductImages,
 } from '../../utils/imageUtils';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
+import { showToast } from '../common/ToastProvider';
 import { StockAuditModal, StockAuditAdjustmentItem } from './StockAuditModal';
+import {
+  MergeProductsModal,
+  MergeGroupPayload,
+  findAutoDuplicateGroups,
+} from './MergeProductsModal';
 import {
   Search,
   Plus,
@@ -26,6 +32,7 @@ import {
   ClipboardCheck,
   Camera,
   ZoomIn,
+  GitMerge,
 } from 'lucide-react';
 
 type InventorySortOption = 'default' | 'stock_asc' | 'name_asc';
@@ -40,6 +47,7 @@ interface InventoryScreenProps {
   onBulkDeleteProducts?: (productIds: string[]) => void;
   onBulkUpdateCategory?: (productIds: string[], newCategory: string) => void;
   onCommitStockAudit?: (adjustments: StockAuditAdjustmentItem[], auditNote?: string) => void;
+  onMergeProductGroups?: (groups: MergeGroupPayload[]) => void;
   onUpdateProductImage?: (
     product: Product,
     newImageOrImages: string | string[] | undefined
@@ -68,6 +76,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   onBulkDeleteProducts,
   onBulkUpdateCategory,
   onCommitStockAudit,
+  onMergeProductGroups,
   onUpdateProductImage,
   lang,
 }) => {
@@ -110,9 +119,23 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [showBulkCategoryModal, setShowBulkCategoryModal] = useState<boolean>(false);
   const [customCategoryInput, setCustomCategoryInput] = useState<string>('');
 
-  // Long-press timer refs
+  // Merge Products Modal State (Auto-duplicates & Manual Selected Stocks)
+  const [isMergeModalOpen, setIsMergeModalOpen] = useState<boolean>(false);
+  const [mergeModalMode, setMergeModalMode] = useState<'manual' | 'auto_duplicates'>(
+    'auto_duplicates'
+  );
+
+  // Auto-detect duplicate groups by removing spaces and converting to lowercase
+  const autoDuplicateGroups = useMemo(() => findAutoDuplicateGroups(products), [products]);
+  const selectedProductsList = useMemo(
+    () => products.filter((p) => selectedIds.has(p.id)),
+    [products, selectedIds]
+  );
+
+  // Long-press timer & touch start coords refs (tolerates small finger jitter on mobile)
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
+  const touchStartCoordsRef = useRef<{ x: number; y: number } | null>(null);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -207,9 +230,14 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
     }
   };
 
-  // Long-press handlers for hold-to-select
-  const handlePressStart = (productId: string) => {
+  // Long-press handlers for hold-to-select (with touch movement tolerance so holding works smoothly on mobile)
+  const handlePressStart = (productId: string, clientX?: number, clientY?: number) => {
     longPressTriggeredRef.current = false;
+    if (clientX !== undefined && clientY !== undefined) {
+      touchStartCoordsRef.current = { x: clientX, y: clientY };
+    } else {
+      touchStartCoordsRef.current = null;
+    }
     if (longPressTimerRef.current) {
       window.clearTimeout(longPressTimerRef.current);
     }
@@ -223,7 +251,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
       });
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
         try {
-          navigator.vibrate(40);
+          navigator.vibrate(45);
         } catch {
           // ignore vibration errors
         }
@@ -231,10 +259,60 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
     }, 420);
   };
 
+  const handleTouchMoveCheck = (e: React.TouchEvent) => {
+    if (!longPressTimerRef.current || !touchStartCoordsRef.current) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const dx = Math.abs(touch.clientX - touchStartCoordsRef.current.x);
+    const dy = Math.abs(touch.clientY - touchStartCoordsRef.current.y);
+    // Only cancel hold if finger actually scrolled/moved more than 14px
+    if (dx > 14 || dy > 14) {
+      handlePressCancel();
+    }
+  };
+
   const handlePressCancel = () => {
     if (longPressTimerRef.current) {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
+    }
+    touchStartCoordsRef.current = null;
+  };
+
+  // Trigger Merge Modal from either Top Merge Icon or Multi-Select Panel
+  const handleTriggerMergeAction = () => {
+    if (isSelectionMode && selectedIds.size >= 2) {
+      setMergeModalMode('manual');
+      setIsMergeModalOpen(true);
+      return;
+    }
+
+    if (isSelectionMode && selectedIds.size < 2) {
+      showToast({
+        type: 'warning',
+        title: lang === 'hi' ? 'कम से कम 2 आइटम चुनें' : 'Select at Least 2 Items',
+        message:
+          lang === 'hi'
+            ? 'स्टॉक मर्ज करने के लिए कृपया कम से कम 2 आइटम पर क्लिक करके सिलेक्ट करें।'
+            : 'Please tap at least 2 items to merge their stocks together.',
+      });
+      return;
+    }
+
+    // When not in selection mode: if auto-duplicates exist, open Auto-Duplicates Review Modal; otherwise open modal / start select mode
+    if (autoDuplicateGroups.length > 0) {
+      setMergeModalMode('auto_duplicates');
+      setIsMergeModalOpen(true);
+    } else {
+      setIsSelectionMode(true);
+      showToast({
+        type: 'info',
+        title: lang === 'hi' ? 'मर्ज करने के लिए 2+ स्टॉक चुनें' : 'Select 2+ Stocks to Merge',
+        message:
+          lang === 'hi'
+            ? 'जिन 2 आइटम्स का स्टॉक मर्ज करना है उन पर टैप करें और ऊपर "Merge" दबाएं।'
+            : 'Tap 2 or more items that you want to merge, then tap "Merge".',
+      });
     }
   };
 
@@ -472,8 +550,30 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             </button>
           </div>
 
-          {/* Primary Bulk Buttons: Stock Audit Selected, Add to Category & Delete Selected */}
-          <div className="grid grid-cols-3 gap-1.5">
+          {/* Primary Bulk Buttons: Merge Selected, Stock Audit Selected, Add to Category & Delete Selected */}
+          <div className="grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={handleTriggerMergeAction}
+              className={`py-2 px-1.5 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
+                selectedIds.size >= 2
+                  ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm ring-2 ring-indigo-400/50'
+                  : 'bg-slate-800 text-indigo-300 border border-indigo-500/40 hover:bg-slate-700'
+              }`}
+              title={
+                lang === 'hi'
+                  ? 'चुने गए 2+ आइटम्स का स्टॉक मर्ज करें'
+                  : 'Merge selected stocks into one item'
+              }
+            >
+              <GitMerge className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {lang === 'hi'
+                  ? `मर्ज (${selectedIds.size})`
+                  : `Merge (${selectedIds.size})`}
+              </span>
+            </button>
+
             <button
               type="button"
               disabled={selectedIds.size === 0}
@@ -482,7 +582,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 setIsAuditModalOpen(true);
                 exitSelectionMode();
               }}
-              className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
+              className={`py-2 px-1.5 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
                 selectedIds.size === 0
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                   : 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-sm'
@@ -490,7 +590,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             >
               <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
-                {lang === 'hi' ? 'स्टॉक ऑडिट' : 'Audit Stock'}
+                {lang === 'hi' ? 'ऑडिट' : 'Audit'}
               </span>
             </button>
 
@@ -501,7 +601,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 setShowBulkCategoryModal((prev) => !prev);
                 setShowBulkDeleteConfirm(false);
               }}
-              className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
+              className={`py-2 px-1.5 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
                 selectedIds.size === 0
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                   : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm'
@@ -520,7 +620,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 setShowBulkDeleteConfirm((prev) => !prev);
                 setShowBulkCategoryModal(false);
               }}
-              className={`py-2 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
+              className={`py-2 px-1.5 rounded-xl font-black text-xs flex items-center justify-center gap-1 transition active:scale-95 ${
                 selectedIds.size === 0
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                   : 'bg-rose-600 hover:bg-rose-500 text-white shadow-sm'
@@ -630,46 +730,113 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         </div>
       )}
 
-      {/* Products List */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <div>
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wide block">
-              {lang === 'hi' ? 'स्टॉक सूची (Product Master)' : 'Products in Master'} ({filteredProducts.length})
-            </span>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">
-              {lang === 'hi'
-                ? 'आइटम दबाए रखें (Hold) एक साथ कई आइटम चुनने के लिए'
-                : 'Hold any item to multi-select for bulk category or delete'}
-            </span>
+      {/* Auto-Detected Duplicate Items Alert Banner (Same Name Ignoring Spaces & Case) */}
+      {autoDuplicateGroups.length > 0 && (
+        <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border-2 border-amber-300 dark:border-amber-700 flex items-center justify-between gap-2.5 shadow-2xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <GitMerge className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-amber-950 dark:text-amber-200 truncate">
+                {lang === 'hi'
+                  ? `${autoDuplicateGroups.length} डुप्लीकेट नाम वाले आइटम मिले!`
+                  : `${autoDuplicateGroups.length} Duplicate Item Groups Found!`}
+              </div>
+              <div className="text-[10px] text-amber-800 dark:text-amber-300 font-semibold truncate">
+                {lang === 'hi'
+                  ? 'Small/Capital व Extra Space मैच हुआ — नाम रिव्यू करके मर्ज करें'
+                  : 'Matched ignoring case & spaces — Review name & merge'}
+              </div>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={() => {
-              if (isSelectionMode) {
-                exitSelectionMode();
-              } else {
-                setIsSelectionMode(true);
-              }
+              setMergeModalMode('auto_duplicates');
+              setIsMergeModalOpen(true);
             }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 ${
-              isSelectionMode
-                ? 'bg-blue-600 text-white shadow-2xs'
-                : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300'
-            }`}
+            className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-xs shrink-0 flex items-center gap-1 shadow-xs active:scale-95 transition"
           >
-            <CheckSquare className="w-3.5 h-3.5" />
-            <span>
-              {isSelectionMode
-                ? lang === 'hi'
-                  ? 'चयन बंद करें'
-                  : 'Exit Select'
-                : lang === 'hi'
-                ? 'एक साथ चुनें (Select)'
-                : 'Select Multiple'}
-            </span>
+            <GitMerge className="w-3.5 h-3.5" />
+            <span>{lang === 'hi' ? 'रिव्यू व मर्ज' : 'Review & Merge'}</span>
           </button>
+        </div>
+      )}
+
+      {/* Products List */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="min-w-0">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wide block truncate">
+              {lang === 'hi' ? 'स्टॉक सूची (Product Master)' : 'Products in Master'} ({filteredProducts.length})
+            </span>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+              {lang === 'hi'
+                ? 'आइटम पर Hold करें चुनने व मर्ज करने के लिए'
+                : 'Hold any item to select & merge stocks'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Merge Icon Button in Inventory */}
+            <button
+              type="button"
+              onClick={handleTriggerMergeAction}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 border ${
+                isSelectionMode && selectedIds.size >= 2
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                  : autoDuplicateGroups.length > 0
+                  ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border-amber-400 dark:border-amber-700'
+                  : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100'
+              }`}
+              title={
+                lang === 'hi'
+                  ? 'डुप्लीकेट या चुने गए 2 स्टॉक मर्ज करें'
+                  : 'Merge duplicate or selected stocks'
+              }
+            >
+              <GitMerge className="w-3.5 h-3.5" />
+              <span>{lang === 'hi' ? 'मर्ज (Merge)' : 'Merge'}</span>
+              {isSelectionMode && selectedIds.size >= 2 ? (
+                <span className="px-1.5 py-0.2 rounded-full bg-white text-indigo-700 text-[9px] font-black">
+                  {selectedIds.size}
+                </span>
+              ) : autoDuplicateGroups.length > 0 ? (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[9px] font-black">
+                  {autoDuplicateGroups.length}
+                </span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isSelectionMode) {
+                  exitSelectionMode();
+                } else {
+                  setIsSelectionMode(true);
+                }
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 ${
+                isSelectionMode
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300'
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>
+                {isSelectionMode
+                  ? lang === 'hi'
+                    ? 'चयन बंद'
+                    : 'Exit'
+                  : lang === 'hi'
+                  ? 'Select'
+                  : 'Select'}
+              </span>
+            </button>
+          </div>
         </div>
 
         {filteredProducts.length === 0 ? (
@@ -747,10 +914,17 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               return (
                 <div
                   key={product.id}
-                  onTouchStart={() => handlePressStart(product.id)}
+                  onTouchStart={(e) => {
+                    const touch = e.touches[0];
+                    handlePressStart(product.id, touch?.clientX, touch?.clientY);
+                  }}
                   onTouchEnd={handlePressCancel}
-                  onTouchMove={handlePressCancel}
-                  onMouseDown={() => handlePressStart(product.id)}
+                  onTouchCancel={handlePressCancel}
+                  onTouchMove={handleTouchMoveCheck}
+                  onMouseDown={(e) => {
+                    if (e.button !== 0) return;
+                    handlePressStart(product.id, e.clientX, e.clientY);
+                  }}
                   onMouseUp={handlePressCancel}
                   onMouseLeave={handlePressCancel}
                   onContextMenu={(e) => {
@@ -1003,6 +1177,38 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
           if (onCommitStockAudit) {
             onCommitStockAudit(adjustments, auditNote);
           }
+        }}
+        lang={lang}
+      />
+
+      {/* Merge Products Review Modal (Auto-Duplicates & Manual Multi-Select) */}
+      <MergeProductsModal
+        isOpen={isMergeModalOpen}
+        onClose={() => setIsMergeModalOpen(false)}
+        mode={mergeModalMode}
+        selectedProducts={selectedProductsList}
+        duplicateGroups={autoDuplicateGroups}
+        onConfirmMergeGroups={(groups) => {
+          if (onMergeProductGroups) {
+            onMergeProductGroups(groups);
+          }
+          if (mergeModalMode === 'manual') {
+            exitSelectionMode();
+          }
+        }}
+        onStartManualSelectMode={() => {
+          setIsSelectionMode(true);
+          showToast({
+            type: 'info',
+            title:
+              lang === 'hi'
+                ? 'मर्ज करने के लिए 2+ आइटम चुनें'
+                : 'Select 2+ Items to Merge',
+            message:
+              lang === 'hi'
+                ? 'जिन आइटम्स को मर्ज करना है उन पर क्लिक करें और ऊपर "Merge" दबाएं।'
+                : 'Tap 2 or more items to select them, then tap "Merge".',
+          });
         }}
         lang={lang}
       />

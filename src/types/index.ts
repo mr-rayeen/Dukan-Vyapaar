@@ -88,12 +88,35 @@ export interface BillEditLog {
   changes: BillEditChange[];
 }
 
+export interface MixBoxComponentItem {
+  productId: string;
+  productName: string;
+  pieceQty: number; // How many ladi of this product are packed inside this Mix Box
+  originalPiecePrice: number; // Original per-ladi rate
+}
+
+export interface MixBoxGroup {
+  id: string;
+  boxName: string; // e.g. "Namkeen Mix" or "Snacks Mix"
+  category?: string;
+  boxQty: number; // Usually 1 (e.g. 1 Box)
+  targetLadiPerBox: number; // e.g. 20 Ladi or 12 Ladi
+  totalPackedLadi: number; // Total ladi packed in this box group (e.g. 20)
+  freeLadiQty: number; // Scheme free ladi on this mix box (e.g. +1 Free Ladi)
+  freeProductId?: string; // Product ID from which free ladi stock is deducted
+  freeProductName?: string; // Name of free product
+  calculatedAmount: number; // Auto sum of (pieceQty * originalPiecePrice)
+  customBoxAmount: number; // Custom box rate entered by user
+  items: MixBoxComponentItem[]; // Items and quantities inside this box
+}
+
 export interface Bill {
   id: string;
   billNumber: string; // e.g. INV-2026-1001 or PAD-101
   customerName: string;
   customerPhone: string;
   items: BillItem[];
+  mixBoxes?: MixBoxGroup[]; // Packed custom Mix Boxes (e.g. 1 Box Namkeen Mix (ItemA 5, ItemB 5...))
   subtotal: number;
   discount: number;
   totalAmount: number;

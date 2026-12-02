@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import { Bill, ShopSettings } from '../types';
 import { getCleanQrDataUrl } from './upiQrUtils';
+import { getBillInvoiceDisplayRows } from './mixBoxUtils';
 
 /**
  * GST State Code Map for standard Indian states
@@ -30,6 +31,25 @@ const GST_STATE_MAP: Record<string, string> = {
   '36': 'Telangana (36)',
   '37': 'Andhra Pradesh (37)',
 };
+
+/**
+ * Sanitize text for jsPDF standard Helvetica (WinAnsi/ASCII) font.
+ * When jsPDF encounters any non-Latin-1 character (like Hindi Devanagari, ₹, or ✂),
+ * it switches the entire text line into raw UTF-16BE bytes, causing double-spaced letters
+ * ("W h o l e s a l e") and garbled ASCII symbols ("% K 5 + A 0 5? M0G$>").
+ */
+function sanitizePdfText(raw: string | undefined | null, fallback: string = ''): string {
+  if (!raw) return fallback;
+  const cleaned = raw
+    .replace(/₹/g, 'Rs. ')
+    .replace(/[•·]/g, '|')
+    .replace(/[➔→]/g, '->')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s|,-]+|[\s|,-]+$/g, '')
+    .trim();
+  return cleaned || fallback;
+}
 
 /**
  * Helper to draw dashed lines safely across all jsPDF versions
@@ -108,24 +128,36 @@ function renderInvoiceBlock(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isHalfPage ? 12 : 15);
   doc.setTextColor(4, 120, 87); // Emerald 700 (#047857)
-  doc.text(settings.shopName || 'S S Point Namkeen & Confectionery', centerX, y, { align: 'center' });
+  doc.text(
+    sanitizePdfText(settings.shopName, 'S S Point Namkeen & Confectionery'),
+    centerX,
+    y,
+    { align: 'center' }
+  );
   y += isHalfPage ? 4 : 5;
 
-  // Tagline
+  // Tagline (Sanitized so Hindi / Unicode characters never trigger garbled UTF-16 spacing in jsPDF)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(isHalfPage ? 7.5 : 8.5);
   doc.setTextColor(71, 85, 105); // Slate 600
-  doc.text(settings.tagline || 'Wholesale & Retail Groceries', centerX, y, { align: 'center' });
+  doc.text(
+    sanitizePdfText(settings.tagline, 'Wholesale & Retail Groceries'),
+    centerX,
+    y,
+    { align: 'center' }
+  );
   y += isHalfPage ? 3.5 : 4.5;
 
   // Address & Phone
-  const addrText = `${settings.address || 'Farrukhabad'} | Mob: ${settings.phone || ''}`;
+  const cleanAddr = sanitizePdfText(settings.address, 'Farrukhabad');
+  const cleanPhone = sanitizePdfText(settings.phone, '');
+  const addrText = cleanPhone ? `${cleanAddr} | Mob: ${cleanPhone}` : cleanAddr;
   doc.text(addrText, centerX, y, { align: 'center' });
 
   // GSTIN
   if (settings.gstNumber) {
     y += isHalfPage ? 3.5 : 4.5;
-    doc.text(`GSTIN: ${settings.gstNumber}`, centerX, y, { align: 'center' });
+    doc.text(`GSTIN: ${sanitizePdfText(settings.gstNumber)}`, centerX, y, { align: 'center' });
   }
 
   y += isHalfPage ? 2.5 : 4;
@@ -151,7 +183,7 @@ function renderInvoiceBlock(
   y += isHalfPage ? 3.8 : 4.8;
 
   // Customer Name & Place of Supply
-  doc.text(`Customer: ${bill.customerName || 'Cash Customer'}`, leftX, y);
+  doc.text(`Customer: ${sanitizePdfText(bill.customerName, 'Cash Customer')}`, leftX, y);
   const placeOfSupply = getPlaceOfSupply(settings);
   doc.text(`Place of Supply: ${placeOfSupply}`, rightX, y, { align: 'right' });
   y += isHalfPage ? 3.8 : 4.8;
@@ -224,7 +256,8 @@ function renderInvoiceBlock(
   doc.line(leftX, y, rightX, y);
   y += isHalfPage ? 3.8 : 5;
 
-  // 6. Items Table Rows
+  // 6. Items Table Rows (Consolidated Mix Boxes + Remaining Loose Items)
+  const displayRows = getBillInvoiceDisplayRows(bill);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(isHalfPage ? 7 : 8);
   doc.setTextColor(15, 23, 42);
@@ -232,42 +265,58 @@ function renderInvoiceBlock(
   let totalQtySummaryLadi = 0;
   let totalBoxes = 0;
 
-  bill.items.forEach((item, idx) => {
+  displayRows.forEach((row, idx) => {
+    totalBoxes += row.cartonQty;
+    totalQtySummaryLadi += row.totalPhysicalLadi;
+
     // Column #
+    doc.setFont('helvetica', row.isMixBox ? 'bold' : 'normal');
     doc.text(`${idx + 1}`, colIndex, y);
 
-    // Item Description (uppercase, clipped if needed)
-    const rawName = item.productName.toUpperCase();
-    const maxChars = isHalfPage ? 46 : 56;
-    const descText = rawName.length > maxChars ? `${rawName.substring(0, maxChars - 2)}..` : rawName;
-    doc.text(descText, colDesc, y);
-
     // Pack Size
-    const packSizeText = item.cartonQty > 0 ? `1 Box = ${item.packSize} Ladi` : '-';
-    doc.text(packSizeText, colPack, y);
+    doc.setFont('helvetica', 'normal');
+    doc.text(row.packSizeText, colPack, y);
 
     // Quantity
-    const freeLadi = item.freePieceQty || 0;
-    let qtyDisplay = '';
-    if (item.cartonQty > 0 && item.pieceQty > 0) {
-      qtyDisplay = `${item.cartonQty} Box + ${item.pieceQty} Ladi`;
-      totalBoxes += item.cartonQty;
-      totalQtySummaryLadi += item.cartonQty * item.packSize + item.pieceQty + freeLadi;
-    } else if (item.cartonQty > 0) {
-      qtyDisplay = `${item.cartonQty} Box`;
-      totalBoxes += item.cartonQty;
-      totalQtySummaryLadi += item.cartonQty * item.packSize + freeLadi;
-    } else {
-      qtyDisplay = `${item.pieceQty} Ladi`;
-      totalQtySummaryLadi += item.pieceQty + freeLadi;
-    }
-    if (freeLadi > 0) {
-      qtyDisplay += ` (+${freeLadi} Free)`;
-    }
-    doc.text(qtyDisplay, colQty, y);
+    doc.setFont('helvetica', row.isMixBox ? 'bold' : 'normal');
+    doc.text(row.qtyText, colQty, y);
 
     // Amount
-    doc.text(`Rs. ${item.totalAmount.toFixed(2)}`, colAmt, y, { align: 'right' });
+    doc.text(`Rs. ${row.amount.toFixed(2)}`, colAmt, y, { align: 'right' });
+
+    // Item Description: for Mix Box, show "1 BOX NAMKEEN MIX (ItemA 5, ItemB 5...)" wrapped neatly so no bracketed item is cut off
+    if (row.isMixBox && row.bracketBreakdown) {
+      const cleanShort = sanitizePdfText(row.shortTitle, '1 Box Mix').toUpperCase();
+      const cleanBreakdown = sanitizePdfText(row.bracketBreakdown, '');
+      const fullMixTitle = `${cleanShort} (${cleanBreakdown})`;
+      const wrappedLines: string[] = doc.splitTextToSize(fullMixTitle, 90);
+      wrappedLines.forEach((lineStr, lineIdx) => {
+        if (lineIdx === 0) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(isHalfPage ? 7 : 8);
+          doc.setTextColor(15, 23, 42);
+          doc.text(lineStr, colDesc, y);
+        } else {
+          y += isHalfPage ? 3.2 : 4.0;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(isHalfPage ? 6.4 : 7.3);
+          doc.setTextColor(51, 65, 85);
+          doc.text(lineStr, colDesc, y);
+        }
+      });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(isHalfPage ? 7 : 8);
+      doc.setTextColor(15, 23, 42);
+    } else {
+      const rawName = sanitizePdfText(row.title, 'ITEM').toUpperCase();
+      const wrappedLines: string[] = doc.splitTextToSize(rawName, 90);
+      wrappedLines.forEach((lineStr, lineIdx) => {
+        if (lineIdx > 0) {
+          y += isHalfPage ? 3.2 : 4.0;
+        }
+        doc.text(lineStr, colDesc, y);
+      });
+    }
 
     y += isHalfPage ? 4.2 : 5.5;
   });
@@ -278,8 +327,9 @@ function renderInvoiceBlock(
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(194, 65, 12); // Orange 700
     doc.text('*', colIndex, y);
-    const schemeDesc = bill.cartSchemeFreeProductName
-      ? `CART SCHEME FREE (${bill.cartSchemeFreeProductName.toUpperCase()})`
+    const cleanSchemeProd = sanitizePdfText(bill.cartSchemeFreeProductName, '');
+    const schemeDesc = cleanSchemeProd
+      ? `CART SCHEME FREE (${cleanSchemeProd.toUpperCase()})`
       : 'CART SCHEME FREE LADI';
     doc.text(schemeDesc, colDesc, y);
     doc.text('Scheme Offer', colPack, y);
@@ -302,13 +352,14 @@ function renderInvoiceBlock(
   doc.setFontSize(isHalfPage ? 6.5 : 7.5);
   doc.setTextColor(71, 85, 105);
 
-  const schemeNote =
-    (bill.cartSchemeFreeQty || 0) > 0 ? ` [Incl. +${bill.cartSchemeFreeQty} Free]` : '';
+  const mixFreeTotal = (bill.mixBoxes || []).reduce((acc, b) => acc + (b.freeLadiQty || 0), 0);
+  const totalFreeAll = (bill.cartSchemeFreeQty || 0) + mixFreeTotal;
+  const schemeNote = totalFreeAll > 0 ? ` [Incl. +${totalFreeAll} Free]` : '';
   let qtyString = `${totalQtySummaryLadi} Ladi${schemeNote}`;
   if (totalBoxes > 0) {
-    qtyString = `${totalBoxes} Box (${totalQtySummaryLadi} Ladi${schemeNote})`;
+    qtyString = `${totalBoxes} Box | Total ${totalQtySummaryLadi} Ladi${schemeNote}`;
   }
-  doc.text(`Total Items: ${bill.items.length}  |  Total Qty: ${qtyString}`, leftX, y);
+  doc.text(`Total Lines: ${displayRows.length}  |  Total Qty: ${qtyString}`, leftX, y);
 
   // Draw UPI QR Code Box on Left (below Total Items line)
   let qrBottomY = summaryStartY + (isHalfPage ? 4 : 5);
@@ -443,11 +494,11 @@ function drawCutDivider(doc: jsPDF, y: number): void {
   // Left dashed segment
   drawDashedHLine(doc, leftX, centerX - 35, y, 2.5, 1.8);
 
-  // Center Cut Indicator
+  // Center Cut Indicator (Pure ASCII so jsPDF never spaces out letters)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);
-  doc.text('✂  CUT HERE / CUSTOMER COPY  ✂', centerX, y + 1, { align: 'center' });
+  doc.text('--- CUT HERE / CUSTOMER COPY ---', centerX, y + 1, { align: 'center' });
 
   // Right dashed segment
   drawDashedHLine(doc, centerX + 35, rightX, y, 2.5, 1.8);
@@ -471,9 +522,13 @@ export async function generateBillPDF(bill: Bill, settings: ShopSettings): Promi
     orientation: 'portrait',
   });
 
-  const itemCount = bill.items.length;
-  // If items <= 6, fit both copies + QR code on single A4 page with middle cut line
-  const canFitBothOnSingleA4 = itemCount <= 6;
+  const displayRows = getBillInvoiceDisplayRows(bill);
+  const estimatedVisualLines = displayRows.reduce((acc, r) => {
+    const approxWrap = Math.max(1, Math.ceil((r.title || '').length / 46));
+    return acc + approxWrap;
+  }, 0);
+  // If visual lines <= 6, fit both copies + QR code on single A4 page with middle cut line
+  const canFitBothOnSingleA4 = estimatedVisualLines <= 6;
 
   if (canFitBothOnSingleA4) {
     // -------------------------------------------------------------

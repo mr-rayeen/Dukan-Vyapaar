@@ -1,4 +1,5 @@
 import { Bill, ShopSettings } from '../types';
+import { getBillInvoiceDisplayRows } from './mixBoxUtils';
 
 /**
  * Format thermal receipt text (ESC/POS style for 58mm/80mm printers)
@@ -21,24 +22,26 @@ export function formatThermalReceiptText(bill: Bill, settings: ShopSettings): st
   receipt += `ITEM              QTY     AMOUNT\n`;
   receipt += `${line}\n`;
 
-  bill.items.forEach((item) => {
-    const itemName = item.productName.substring(0, 16).padEnd(16, ' ');
+  const displayRows = getBillInvoiceDisplayRows(bill);
+  displayRows.forEach((row) => {
+    const itemName = row.shortTitle.substring(0, 28);
     let qtyStr = '';
-    if (item.cartonQty > 0 && item.pieceQty > 0) {
-      qtyStr = `${item.cartonQty}B+${item.pieceQty}L`;
-    } else if (item.cartonQty > 0) {
-      qtyStr = `${item.cartonQty} Box`;
+    if (row.cartonQty > 0 && row.pieceQty > 0) {
+      qtyStr = `${row.cartonQty}B+${row.pieceQty}L`;
+    } else if (row.cartonQty > 0) {
+      qtyStr = `${row.cartonQty} Box`;
     } else {
-      qtyStr = `${item.pieceQty} Ladi`;
+      qtyStr = `${row.pieceQty} Ladi`;
     }
-    const freeLadi = item.freePieceQty || 0;
-    const amtStr = `Rs.${item.totalAmount.toFixed(0)}`.padStart(9, ' ');
+    const amtStr = `Rs.${row.amount.toFixed(0)}`.padStart(9, ' ');
     receipt += `${itemName}\n                  ${qtyStr.padEnd(7, ' ')} ${amtStr}\n`;
-    if (freeLadi > 0) {
-      receipt += `  (Scheme: +${freeLadi} Ladi FREE | Total: ${item.totalPieces} Ladi)\n`;
+    if (row.isMixBox && row.bracketBreakdown) {
+      receipt += `  (${row.bracketBreakdown})\n`;
     }
-    if (item.cartonQty > 0) {
-      receipt += `  (Pack: 1Box=${item.packSize}Ladi)\n`;
+    if (row.freePieceQty > 0) {
+      receipt += `  (Scheme: +${row.freePieceQty} Ladi FREE | Total: ${row.totalPhysicalLadi} Ladi)\n`;
+    } else if (row.packSizeText && row.packSizeText !== '-') {
+      receipt += `  (${row.packSizeText})\n`;
     }
   });
 
@@ -161,18 +164,11 @@ export function formatWhatsAppBillMessage(bill: Bill, settings: ShopSettings): s
   msg += `--------------------------------\n`;
   msg += `*ITEMS (सामान):*\n`;
 
-  bill.items.forEach((item, idx) => {
-    const freeLadi = item.freePieceQty || 0;
-    const freeTag = freeLadi > 0 ? ` *+ ${freeLadi} Ladi FREE (Scheme)*` : '';
-    msg += `${idx + 1}. *${item.productName}*\n`;
-    if (item.cartonQty > 0 && item.pieceQty > 0) {
-      msg += `   📦 Qty: *${item.cartonQty} Box + ${item.pieceQty} Ladi*${freeTag} (1 Box = ${item.packSize} Ladi)\n`;
-    } else if (item.cartonQty > 0) {
-      msg += `   📦 Qty: *${item.cartonQty} Box*${freeTag} (1 Box = ${item.packSize} Ladi)\n`;
-    } else {
-      msg += `   📦 Qty: *${item.pieceQty} Ladi*${freeTag}\n`;
-    }
-    msg += `   💰 Amount: ₹${item.totalAmount}\n`;
+  const displayRows = getBillInvoiceDisplayRows(bill);
+  displayRows.forEach((row, idx) => {
+    msg += `${idx + 1}. *${row.title}*\n`;
+    msg += `   📦 Qty: *${row.qtyText}*${row.packSizeText !== '-' ? ` (${row.packSizeText})` : ''}\n`;
+    msg += `   💰 Amount: ₹${row.amount}\n`;
   });
 
   if ((bill.cartSchemeFreeQty || 0) > 0) {
