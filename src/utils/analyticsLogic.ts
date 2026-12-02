@@ -1,4 +1,393 @@
 import { Bill, Expense, Product } from '../types';
+import { getPackedLadiByProductMap } from './mixBoxUtils';
+
+export interface BillProfitComponentBreakdown {
+  productId: string;
+  productName: string;
+  ladiQty: number;
+  isFreeScheme?: boolean;
+  sellPricePerLadi: number;
+  buyPricePerLadi: number;
+  profitPerLadi: number;
+  totalSellAmount: number;
+  totalBuyCost: number;
+  totalProfit: number;
+}
+
+export interface BillProfitLineBreakdown {
+  id: string;
+  isMixBox: boolean;
+  title: string;
+  subtitle?: string;
+  qtyText: string;
+  boxQty: number;
+  packedLadiQty: number;
+  freeLadiQty: number;
+  totalLadiQty: number;
+  totalSellAmount: number;
+  totalBuyCost: number;
+  totalProfit: number;
+  sellPricePerLadi: number;
+  buyPricePerLadi: number;
+  profitPerLadi: number;
+  isCustomPrice?: boolean;
+  originalAmount?: number;
+  components?: BillProfitComponentBreakdown[];
+}
+
+export interface BillProfitSummary {
+  billId: string;
+  billNumber: string;
+  customerName: string;
+  customerPhone?: string;
+  createdAt: string;
+  paymentMethod: Bill['paymentMethod'];
+  isUdharPaid: boolean;
+  isOldPadBill?: boolean;
+  totalLadiSold: number;
+  totalBoxesSold: number;
+  subtotalSaleAmount: number;
+  discountAmount: number;
+  totalSaleAmount: number;
+  totalBuyCost: number;
+  totalProfit: number;
+  avgSellPricePerLadi: number;
+  avgBuyPricePerLadi: number;
+  avgProfitPerLadi: number;
+  marginPercent: number;
+  lines: BillProfitLineBreakdown[];
+}
+
+/**
+ * Formats a per-ladi price or profit value so that 900/21 displays as "42.85"
+ * and 42.85 - 38 displays as "4.85", while whole numbers like 38 display as "38".
+ */
+export function formatPerLadiAmount(val: number): string {
+  if (!Number.isFinite(val)) return '0';
+  const sign = val < 0 ? '-' : '';
+  const abs = Math.abs(val);
+  const truncated = Math.trunc((abs + 1e-9) * 100) / 100;
+  if (Math.abs(truncated - Math.round(truncated)) < 0.001) {
+    return `${sign}${Math.round(truncated)}`;
+  }
+  return `${sign}${truncated.toFixed(2)}`;
+}
+
+/**
+ * Resolves the true Buy Price per Ladi for a product.
+ * Handles both:
+ * 1) Products where user entered the Per-Ladi buy price directly (e.g. 38 for a 21-ladi box)
+ * 2) Products where user entered the Full-Box buy price (e.g. 798 for a 21-ladi box -> 798/21 = 38)
+ */
+export function resolveProductBuyPricePerLadi(
+  prod: Product | undefined,
+  fallbackPackSize: number = 1,
+  effectiveSellPricePerLadi?: number
+): number {
+  if (!prod) return 0;
+  const rawBuy = prod.purchaseRateCarton || 0;
+  if (rawBuy <= 0) return 0;
+
+  const packSize =
+    prod.packSize && prod.packSize > 0
+      ? prod.packSize
+      : fallbackPackSize && fallbackPackSize > 0
+      ? fallbackPackSize
+      : 1;
+
+  if (packSize <= 1) return rawBuy;
+
+  const dividedBuy = rawBuy / packSize;
+
+  // If we have an effective sell price per ladi from the bill (e.g. 900 / 21 = 42.85, or 45/ladi):
+  if (effectiveSellPricePerLadi && effectiveSellPricePerLadi > 0) {
+    const distDirect = Math.abs(effectiveSellPricePerLadi - rawBuy);
+    const distDivided = Math.abs(effectiveSellPricePerLadi - dividedBuy);
+    // If rawBuy itself is on the per-ladi scale (e.g. 38 vs sell 42.85) and much closer to sellPricePerLadi than rawBuy/packSize (1.81)
+    if (rawBuy <= effectiveSellPricePerLadi * 1.6 && distDirect < distDivided) {
+      return rawBuy;
+    }
+  }
+
+  // Also detect per-ladi buy price when dividedBuy would be unrealistically tiny (< ₹5/ladi for a multi-ladi pack)
+  if (packSize >= 6 && dividedBuy < 5 && rawBuy >= 8) {
+    return rawBuy;
+  }
+
+  return dividedBuy;
+}
+
+/**
+ * Authoritative Bill Profit Breakdown calculator used across Dashboard, Profit Section, and Reports.
+ * Always computes profit from the actual custom sale price (whether Mix Box custom price, custom box price, or custom single ladi price)
+ * minus the product's per-ladi buy price:
+ *   Sell Price / Ladi = Custom Box or Line Sale Price ÷ Total Ladi
+ *   Profit / Ladi = Sell Price / Ladi − Buy Price / Ladi
+ *   Line Profit = Total Ladi × Profit / Ladi (= Custom Sale Price − Total Buy Cost)
+ */
+export function calculateBillProfitBreakdown(
+  bill: Bill,
+  productsOrMap: Product[] | Map<string, Product>
+): BillProfitSummary {
+  const idMap = new Map<string, Product>();
+  const nameMap = new Map<string, Product>();
+
+  if (Array.isArray(productsOrMap)) {
+    productsOrMap.forEach((p) => {
+      idMap.set(p.id, p);
+      nameMap.set(p.name.replace(/\s+/g, '').toLowerCase(), p);
+    });
+  } else {
+    productsOrMap.forEach((p) => {
+      idMap.set(p.id, p);
+      nameMap.set(p.name.replace(/\s+/g, '').toLowerCase(), p);
+    });
+  }
+
+  const findProd = (productId?: string, productName?: string): Product | undefined => {
+    if (productId && idMap.has(productId)) return idMap.get(productId);
+    if (productName) {
+      const norm = productName.replace(/\s+/g, '').toLowerCase();
+      if (nameMap.has(norm)) return nameMap.get(norm);
+    }
+    return undefined;
+  };
+
+  const lines: BillProfitLineBreakdown[] = [];
+  let totalLadiSold = 0;
+  let totalBoxesSold = 0;
+  let subtotalSaleAmount = 0;
+  let totalBuyCost = 0;
+
+  const validMixBoxes = (bill.mixBoxes || []).filter(
+    (b) => b.totalPackedLadi > 0 && b.items && b.items.length > 0
+  );
+
+  // 1. Process Mix Boxes (Custom Box Price ÷ Ladi in Box)
+  validMixBoxes.forEach((box) => {
+    const packedLadi = box.totalPackedLadi;
+    const freeLadi = box.freeLadiQty || 0;
+    const boxCount = Math.max(1, box.boxQty || 1);
+    const boxSaleAmount = Number(box.customBoxAmount) || 0;
+    const divisorLadi = packedLadi > 0 ? packedLadi : 1;
+    const sellPricePerLadi = boxSaleAmount / divisorLadi;
+
+    const components: BillProfitComponentBreakdown[] = [];
+    let boxBuyCost = 0;
+
+    box.items.forEach((comp) => {
+      if (comp.pieceQty <= 0) return;
+      const prod = findProd(comp.productId, comp.productName);
+      const buyPerLadi = resolveProductBuyPricePerLadi(
+        prod,
+        prod?.packSize || packedLadi || 21,
+        sellPricePerLadi
+      );
+      const profitPerLadi = sellPricePerLadi - buyPerLadi;
+      const compSell = comp.pieceQty * sellPricePerLadi;
+      const compBuy = comp.pieceQty * buyPerLadi;
+      const compProfit = compSell - compBuy;
+
+      boxBuyCost += compBuy;
+      components.push({
+        productId: comp.productId,
+        productName: comp.productName,
+        ladiQty: comp.pieceQty,
+        isFreeScheme: false,
+        sellPricePerLadi,
+        buyPricePerLadi: buyPerLadi,
+        profitPerLadi,
+        totalSellAmount: compSell,
+        totalBuyCost: compBuy,
+        totalProfit: compProfit,
+      });
+    });
+
+    const boxProfit = boxSaleAmount - boxBuyCost;
+    const avgBuyPerLadi = divisorLadi > 0 ? boxBuyCost / divisorLadi : 0;
+    const avgProfitPerLadi = sellPricePerLadi - avgBuyPerLadi;
+
+    const cleanBoxName = box.boxName.trim();
+    const prefixHasBox = /^\d+\s*box/i.test(cleanBoxName);
+    const title = prefixHasBox ? cleanBoxName : `${boxCount} Box ${cleanBoxName}`;
+    const subtitle = box.items
+      .filter((c) => c.pieceQty > 0)
+      .map((c) => `${c.productName} (${c.pieceQty} Ladi)`)
+      .join(', ');
+
+    let qtyText = `${boxCount} Box (${packedLadi} Ladi)`;
+    if (freeLadi > 0) {
+      qtyText += ` + ${freeLadi} Free`;
+    }
+
+    lines.push({
+      id: box.id,
+      isMixBox: true,
+      title,
+      subtitle,
+      qtyText,
+      boxQty: boxCount,
+      packedLadiQty: packedLadi,
+      freeLadiQty: freeLadi,
+      totalLadiQty: packedLadi,
+      totalSellAmount: boxSaleAmount,
+      totalBuyCost: boxBuyCost,
+      totalProfit: boxProfit,
+      sellPricePerLadi,
+      buyPricePerLadi: avgBuyPerLadi,
+      profitPerLadi: avgProfitPerLadi,
+      isCustomPrice: Math.abs(boxSaleAmount - (box.calculatedAmount || 0)) > 0.01,
+      originalAmount: box.calculatedAmount,
+      components,
+    });
+
+    totalLadiSold += packedLadi;
+    totalBoxesSold += boxCount;
+    subtotalSaleAmount += boxSaleAmount;
+    totalBuyCost += boxBuyCost;
+  });
+
+  // 2. Process Remaining Unpacked / Regular Items (Packs or Single Ladi with Default or Custom Price)
+  const packedMap = getPackedLadiByProductMap(validMixBoxes);
+
+  bill.items.forEach((item) => {
+    const packSize = item.packSize > 0 ? item.packSize : 1;
+    const totalBilledLadi = item.cartonQty * packSize + item.pieceQty;
+    const packedForThis = packedMap.get(item.productId) || 0;
+    const remainingBilledLadi = Math.max(0, totalBilledLadi - packedForThis);
+    const freeLadi = item.freePieceQty || 0;
+
+    if (remainingBilledLadi <= 0 && freeLadi <= 0) {
+      return; // Completely packed inside Mix Boxes
+    }
+
+    let remCartonQty = 0;
+    let remPieceQty = 0;
+    let remAmount = 0;
+
+    if (packedForThis === 0) {
+      remCartonQty = item.cartonQty;
+      remPieceQty = item.pieceQty;
+      remAmount = item.totalAmount;
+    } else {
+      if (item.cartonQty > 0 && remainingBilledLadi >= packSize) {
+        remCartonQty = Math.floor(remainingBilledLadi / packSize);
+        remPieceQty = remainingBilledLadi % packSize;
+        remAmount = remCartonQty * item.cartonPrice + remPieceQty * item.piecePrice;
+      } else {
+        remCartonQty = 0;
+        remPieceQty = remainingBilledLadi;
+        remAmount = remainingBilledLadi * item.piecePrice;
+      }
+    }
+
+    const effectiveLadiCount = remainingBilledLadi > 0 ? remainingBilledLadi : freeLadi;
+    const sellPricePerLadi = remainingBilledLadi > 0 ? remAmount / remainingBilledLadi : 0;
+
+    const prod = findProd(item.productId, item.productName);
+    let buyPricePerLadi = 0;
+
+    if (item.productId === 'old-pad-bill-item' && !prod) {
+      buyPricePerLadi = sellPricePerLadi;
+    } else if (prod) {
+      buyPricePerLadi = resolveProductBuyPricePerLadi(prod, packSize, sellPricePerLadi);
+    }
+
+    const profitPerLadi = sellPricePerLadi - buyPricePerLadi;
+    const lineBuyCost = remainingBilledLadi * buyPricePerLadi;
+    const lineProfit = remAmount - lineBuyCost;
+
+    let qtyText = '';
+    if (remCartonQty > 0 && remPieceQty > 0) {
+      qtyText = `${remCartonQty} Box + ${remPieceQty} Ladi (${remainingBilledLadi} Ladi)`;
+    } else if (remCartonQty > 0) {
+      qtyText = `${remCartonQty} Box (${remainingBilledLadi} Ladi)`;
+    } else {
+      qtyText = `${remPieceQty} Ladi`;
+    }
+    if (freeLadi > 0) {
+      qtyText += ` + ${freeLadi} Free`;
+    }
+
+    const defaultExpectedAmount = prod
+      ? remCartonQty * prod.salePriceCarton + remPieceQty * prod.salePricePiece
+      : remAmount;
+    const isCustomPrice =
+      prod !== undefined && Math.abs(remAmount - defaultExpectedAmount) > 0.01;
+
+    lines.push({
+      id: `${bill.id}-${item.productId}`,
+      isMixBox: false,
+      title: item.productName,
+      subtitle:
+        remCartonQty > 0 ? `1 Box = ${packSize} Ladi` : 'Loose / Single Ladi',
+      qtyText,
+      boxQty: remCartonQty,
+      packedLadiQty: remainingBilledLadi,
+      freeLadiQty: freeLadi,
+      totalLadiQty: effectiveLadiCount,
+      totalSellAmount: remAmount,
+      totalBuyCost: lineBuyCost,
+      totalProfit: lineProfit,
+      sellPricePerLadi,
+      buyPricePerLadi,
+      profitPerLadi,
+      isCustomPrice,
+      originalAmount: defaultExpectedAmount,
+      components: [
+        {
+          productId: item.productId,
+          productName: item.productName,
+          ladiQty: remainingBilledLadi,
+          isFreeScheme: false,
+          sellPricePerLadi,
+          buyPricePerLadi,
+          profitPerLadi,
+          totalSellAmount: remAmount,
+          totalBuyCost: lineBuyCost,
+          totalProfit: lineProfit,
+        },
+      ],
+    });
+
+    totalLadiSold += remainingBilledLadi;
+    totalBoxesSold += remCartonQty;
+    subtotalSaleAmount += remAmount;
+    totalBuyCost += lineBuyCost;
+  });
+
+  const discountAmount = Number(bill.discount) || 0;
+  const totalSaleAmount = Number(bill.totalAmount) ?? Math.max(0, subtotalSaleAmount - discountAmount);
+  const totalProfit = totalSaleAmount - totalBuyCost;
+
+  const avgSellPricePerLadi = totalLadiSold > 0 ? totalSaleAmount / totalLadiSold : 0;
+  const avgBuyPricePerLadi = totalLadiSold > 0 ? totalBuyCost / totalLadiSold : 0;
+  const avgProfitPerLadi = avgSellPricePerLadi - avgBuyPricePerLadi;
+  const marginPercent = totalSaleAmount > 0 ? (totalProfit / totalSaleAmount) * 100 : 0;
+
+  return {
+    billId: bill.id,
+    billNumber: bill.billNumber,
+    customerName: bill.customerName || 'Cash Customer',
+    customerPhone: bill.customerPhone,
+    createdAt: bill.createdAt,
+    paymentMethod: bill.paymentMethod,
+    isUdharPaid: bill.isUdharPaid,
+    isOldPadBill: bill.isOldPadBill,
+    totalLadiSold,
+    totalBoxesSold,
+    subtotalSaleAmount,
+    discountAmount,
+    totalSaleAmount,
+    totalBuyCost,
+    totalProfit,
+    avgSellPricePerLadi,
+    avgBuyPricePerLadi,
+    avgProfitPerLadi,
+    marginPercent,
+    lines,
+  };
+}
 
 export interface DailyDataPoint {
   dateKey: string;      // YYYY-MM-DD
@@ -371,7 +760,7 @@ export function getMonthlyProfitTrends(
   const map = new Map<string, MonthlyProfitPoint>();
   result.forEach((pt) => map.set(pt.monthKey, pt));
 
-  // 1. Calculate revenue and goods cost from bills
+  // 1. Calculate revenue and goods cost from bills using unified custom-price profit breakdown
   bills.forEach((b) => {
     const d = new Date(b.createdAt);
     const year = d.getFullYear();
@@ -380,17 +769,9 @@ export function getMonthlyProfitTrends(
     const point = map.get(monthKey);
 
     if (point) {
-      point.revenue += b.totalAmount;
-
-      b.items.forEach((item) => {
-        const prod = productMap.get(item.productId);
-        const pack = (prod && prod.packSize > 0) ? prod.packSize : item.packSize || 1;
-        const buyRate = prod ? prod.purchaseRateCarton : item.cartonPrice * 0.85;
-        const costPerPiece = buyRate / pack;
-        const piecesSold = (item.cartonQty * item.packSize) + item.pieceQty;
-        const itemCost = costPerPiece * piecesSold;
-        point.cost += itemCost;
-      });
+      const breakdown = calculateBillProfitBreakdown(b, productMap);
+      point.revenue += breakdown.totalSaleAmount;
+      point.cost += breakdown.totalBuyCost;
     }
   });
 

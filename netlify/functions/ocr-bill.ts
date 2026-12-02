@@ -11,7 +11,12 @@ export const handler = async (event: any) => {
 
   try {
     const body = event.body ? JSON.parse(event.body) : {};
-    const { imageBase64, mimeType = 'image/jpeg' } = body;
+    const {
+      imageBase64,
+      mimeType = 'image/jpeg',
+      mode = 'purchase_bill',
+      catalogProducts = [],
+    } = body;
 
     if (!imageBase64) {
       return {
@@ -35,9 +40,7 @@ export const handler = async (event: any) => {
 
     const ai = new GoogleGenAI({
       apiKey,
-      apiVersion: 'v1beta',
       httpOptions: {
-        apiVersion: 'v1beta',
         headers: {
           'User-Agent': 'aistudio-build',
         },
@@ -55,7 +58,39 @@ export const handler = async (event: any) => {
       }
     }
 
-    const promptText = `Extract all line items from this wholesale/retail purchase bill or estimate into a JSON object.
+    const isCartListMode = mode === 'cart_list';
+    const compactCatalog = Array.isArray(catalogProducts)
+      ? catalogProducts.slice(0, 250).map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          hindi: p.hindiName || '',
+        }))
+      : [];
+
+    const promptText = isCartListMode
+      ? `You are scanning a customer's handwritten or printed order slip / item list with quantities for a retail/wholesale Namkeen & Grocery shop.
+Available Shop Inventory Catalog (JSON):
+${JSON.stringify(compactCatalog)}
+
+Extract every item and its quantity from the image and match each item to the closest product from the Available Shop Inventory Catalog above (matching English, Hindi, Hinglish, abbreviations, or partial names).
+Return ONLY valid JSON with this exact structure:
+{
+  "customerName": "Customer name if written at top of slip, else empty string",
+  "items": [
+    {
+      "rawName": "Item name as written on the slip",
+      "matchedProductId": "Exact id from Available Shop Inventory Catalog if matched, else empty string",
+      "cartonQty": 0,
+      "pieceQty": 5
+    }
+  ]
+}
+Rules:
+- Extract EVERY item written on the list.
+- If a number is written without a unit (e.g. "Aloo Bhujia 5", "Gupchup - 4", "Moranko 6") or says "Ladi" / "Pcs" / "Packet", put that number in "pieceQty" and set "cartonQty": 0.
+- ONLY put a number in "cartonQty" if "Box", "Carton", "Peti", "Bag", or "Bori" is explicitly written for that item (e.g. "2 Box Pola" -> cartonQty: 2, pieceQty: 0).
+- If no quantity is written next to an item name, default to cartonQty: 0, pieceQty: 1.`
+      : `Extract all line items from this wholesale/retail purchase bill or estimate into a JSON object.
 Return ONLY valid JSON with this exact structure:
 {
   "supplierName": "Billed to / Supplier / Party name on bill",
@@ -126,11 +161,11 @@ Rules:
     try {
       parsedResult = await Promise.any([
         callModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL),
-        callModel('gemini-3.8-flash', ThinkingLevel.LOW),
+        callModel('gemini-4-hydrogen', ThinkingLevel.LOW),
       ]);
     } catch {
       const fallbackRes = await ai.models.generateContent({
-        model: 'gemini-flash-latest',
+        model: 'gemini-4-hydrogen',
         contents: contentsPayload,
         config: {
           responseMimeType: 'application/json',

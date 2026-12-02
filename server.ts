@@ -21,10 +21,15 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'DukaanVyapar Server' });
 });
 
-// Gemini OCR Purchase Bill Extraction
+// Gemini OCR Purchase Bill & Billing Cart List Extraction
 app.post('/api/ocr-bill', async (req, res) => {
   try {
-    const { imageBase64, mimeType = 'image/jpeg' } = req.body;
+    const {
+      imageBase64,
+      mimeType = 'image/jpeg',
+      mode = 'purchase_bill',
+      catalogProducts = [],
+    } = req.body;
 
     if (!imageBase64) {
       return res.status(400).json({ error: 'imageBase64 is required' });
@@ -32,66 +37,15 @@ app.post('/api/ocr-bill', async (req, res) => {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return res.json({
-        supplierName: 'Shree Ganesh Wholesale Distributors',
-        invoiceNumber: 'GW-2026-904',
-        invoiceDate: new Date().toISOString().split('T')[0],
-        totalBillAmount: 18450,
-        confidenceNotes: 'Sample simulated OCR bill items.',
-        items: [
-          {
-            productName: 'Parle-G Gold Biscuits (100g)',
-            rawQuantityText: '10 Cartons',
-            cartonQty: 10,
-            pieceQty: 0,
-            rate: 288,
-            rateType: 'carton',
-            totalAmount: 2880,
-            confidence: 'high',
-            suggestedPackSize: 24,
-          },
-          {
-            productName: 'Maggi 2-Minute Noodles (70g)',
-            rawQuantityText: '15 Cartons',
-            cartonQty: 15,
-            pieceQty: 0,
-            rate: 672,
-            rateType: 'carton',
-            totalAmount: 10080,
-            confidence: 'high',
-            suggestedPackSize: 21,
-          },
-          {
-            productName: 'Tata Salt Vacuum Evaporated (1kg)',
-            rawQuantityText: '5 Bags (Carton)',
-            cartonQty: 5,
-            pieceQty: 0,
-            rate: 550,
-            rateType: 'carton',
-            totalAmount: 2750,
-            confidence: 'medium',
-            suggestedPackSize: 10,
-          },
-          {
-            productName: 'Dettol Original Soap (75g)',
-            rawQuantityText: '4 Cartons + 6 Pcs',
-            cartonQty: 4,
-            pieceQty: 6,
-            rate: 620,
-            rateType: 'carton',
-            totalAmount: 2740,
-            confidence: 'low',
-            suggestedPackSize: 12,
-          },
-        ],
+      return res.status(500).json({
+        error: 'Missing GEMINI_API_KEY',
+        message: 'GEMINI_API_KEY is not configured on the server.',
       });
     }
 
     const ai = new GoogleGenAI({
       apiKey,
-      apiVersion: 'v1beta',
       httpOptions: {
-        apiVersion: 'v1beta',
         headers: {
           'User-Agent': 'aistudio-build',
         },
@@ -110,7 +64,39 @@ app.post('/api/ocr-bill', async (req, res) => {
       }
     }
 
-    const promptText = `Extract all line items from this wholesale/retail purchase bill or estimate into a JSON object.
+    const isCartListMode = mode === 'cart_list';
+    const compactCatalog = Array.isArray(catalogProducts)
+      ? catalogProducts.slice(0, 250).map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          hindi: p.hindiName || '',
+        }))
+      : [];
+
+    const promptText = isCartListMode
+      ? `You are scanning a customer's handwritten or printed order slip / item list with quantities for a retail/wholesale Namkeen & Grocery shop.
+Available Shop Inventory Catalog (JSON):
+${JSON.stringify(compactCatalog)}
+
+Extract every item and its quantity from the image and match each item to the closest product from the Available Shop Inventory Catalog above (matching English, Hindi, Hinglish, abbreviations, or partial names).
+Return ONLY valid JSON with this exact structure:
+{
+  "customerName": "Customer name if written at top of slip, else empty string",
+  "items": [
+    {
+      "rawName": "Item name as written on the slip",
+      "matchedProductId": "Exact id from Available Shop Inventory Catalog if matched, else empty string",
+      "cartonQty": 0,
+      "pieceQty": 5
+    }
+  ]
+}
+Rules:
+- Extract EVERY item written on the list.
+- If a number is written without a unit (e.g. "Aloo Bhujia 5", "Gupchup - 4", "Moranko 6") or says "Ladi" / "Pcs" / "Packet", put that number in "pieceQty" and set "cartonQty": 0.
+- ONLY put a number in "cartonQty" if "Box", "Carton", "Peti", "Bag", or "Bori" is explicitly written for that item (e.g. "2 Box Pola" -> cartonQty: 2, pieceQty: 0).
+- If no quantity is written next to an item name, default to cartonQty: 0, pieceQty: 1.`
+      : `Extract all line items from this wholesale/retail purchase bill or estimate into a JSON object.
 Return ONLY valid JSON with this exact structure:
 {
   "supplierName": "Billed to / Supplier / Party name on bill",
@@ -177,18 +163,15 @@ Rules:
       return parsed;
     };
 
-    // Race gemini-3.1-flash-lite (MINIMAL thinking) and gemini-3.8-flash (LOW thinking) in parallel
-    // so whichever responds first wins immediately (typically 3-6 seconds even for 25-item bills).
     let parsedResult: any = null;
     try {
       parsedResult = await Promise.any([
         callModel('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL),
-        callModel('gemini-3.8-flash', ThinkingLevel.LOW),
+        callModel('gemini-4-hydrogen', ThinkingLevel.LOW),
       ]);
-    } catch (aggregateErr: any) {
-      // Final fallback to gemini-flash-latest without thinkingConfig
+    } catch {
       const fallbackRes = await ai.models.generateContent({
-        model: 'gemini-flash-latest',
+        model: 'gemini-4-hydrogen',
         contents: contentsPayload,
         config: {
           responseMimeType: 'application/json',
@@ -205,7 +188,7 @@ Rules:
     return res.json(parsedResult);
   } catch (error: any) {
     return res.status(500).json({
-      error: 'Failed to process supplier bill',
+      error: 'Failed to process image',
       message: error?.message || 'Unknown error',
     });
   }

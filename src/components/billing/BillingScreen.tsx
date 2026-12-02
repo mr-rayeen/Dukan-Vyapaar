@@ -65,6 +65,9 @@ import {
   QrCode,
   Images,
   LayoutGrid,
+  Camera,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 
 interface BillingScreenProps {
@@ -170,6 +173,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   // UPI QR Code display states during Billing
   const [showTopUpiQr, setShowTopUpiQr] = useState<boolean>(false);
   const [showCartUpiQr, setShowCartUpiQr] = useState<boolean>(false);
+
+  // Camera Item-List Scanner state & refs (Click Camera icon -> 2-icon popup: Camera & Upload -> Scans list into Cart & opens Cart)
+  const [isScanPopupOpen, setIsScanPopupOpen] = useState<boolean>(false);
+  const [isScanningList, setIsScanningList] = useState<boolean>(false);
+  const listCameraInputRef = useRef<HTMLInputElement>(null);
+  const listUploadInputRef = useRef<HTMLInputElement>(null);
 
   // Whole-Cart Scheme state (e.g. 20 ladi par 1 ladi free across entire cart!)
   const [isCartSchemeOpen, setIsCartSchemeOpen] = useState<boolean>(false);
@@ -1996,23 +2005,319 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     onOpenSuccessModal(newBill);
   };
 
+  // Compress captured/uploaded list image before sending to OCR
+  const compressImageForCartList = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read image file'));
+      reader.onload = (event) => {
+        const dataUrl = event.target?.result as string;
+        const img = new Image();
+        img.onerror = () => resolve(dataUrl);
+        img.onload = () => {
+          try {
+            const MAX_DIM = 1150;
+            let { width, height } = img;
+            if (width > MAX_DIM || height > MAX_DIM) {
+              if (width > height) {
+                height = Math.round((height * MAX_DIM) / width);
+                width = MAX_DIM;
+              } else {
+                width = Math.round((width * MAX_DIM) / height);
+                height = MAX_DIM;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(dataUrl);
+              return;
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.8));
+          } catch {
+            resolve(dataUrl);
+          }
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Smart fallback matcher to find the best inventory product for a scanned item name
+  const findBestInventoryMatchForScan = (
+    rawName: string,
+    matchedProductId?: string
+  ): Product | undefined => {
+    if (matchedProductId) {
+      const byId = products.find((p) => p.id === matchedProductId);
+      if (byId) return byId;
+    }
+    const cleanRaw = (rawName || '').trim().toLowerCase();
+    if (!cleanRaw) return undefined;
+    const normRaw = cleanRaw.replace(/[^a-z0-9\u0900-\u097F]/gi, '');
+    if (!normRaw) return undefined;
+
+    // 1. Exact space-insensitive match
+    const exact = products.find((p) => {
+      const n1 = p.name.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/gi, '');
+      const n2 = (p.hindiName || '').toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/gi, '');
+      return n1 === normRaw || (n2 && n2 === normRaw);
+    });
+    if (exact) return exact;
+
+    // 2. Substring or token overlap match
+    let bestProd: Product | undefined;
+    let bestScore = 0;
+    const rawTokens = cleanRaw.split(/\s+/).filter((t) => t.length >= 2);
+
+    for (const p of products) {
+      const pLower = p.name.toLowerCase();
+      const hLower = (p.hindiName || '').toLowerCase();
+      const pNorm = pLower.replace(/[^a-z0-9\u0900-\u097F]/gi, '');
+      const hNorm = hLower.replace(/[^a-z0-9\u0900-\u097F]/gi, '');
+
+      let score = 0;
+      if (pNorm.includes(normRaw) || normRaw.includes(pNorm)) {
+        score += 5;
+      }
+      if (hNorm && (hNorm.includes(normRaw) || normRaw.includes(hNorm))) {
+        score += 5;
+      }
+      for (const tok of rawTokens) {
+        if (pLower.includes(tok) || hLower.includes(tok)) {
+          score += 2;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestProd = p;
+      }
+    }
+
+    return bestScore >= 2 ? bestProd : undefined;
+  };
+
+  // Handle scanning an item list photo from Camera or Gallery Upload -> Adds items to Cart & Opens Cart
+  const handleScanItemListFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    setIsScanPopupOpen(false);
+    if (!file) return;
+
+    if (products.length === 0) {
+      showToast({
+        type: 'warning',
+        title: lang === 'hi' ? 'इन्वेंटरी खाली है' : 'No Products in Inventory',
+        message:
+          lang === 'hi'
+            ? 'पहले स्टॉक टैब में सामान जोड़ें ताकि लिस्ट के आइटम मैच हो सकें।'
+            : 'Please add products in Inventory first so scanned items can be matched.',
+      });
+      return;
+    }
+
+    setIsScanningList(true);
+    try {
+      const compressedBase64 = await compressImageForCartList(file);
+      const response = await fetch('/api/ocr-bill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: compressedBase64,
+          mimeType: 'image/jpeg',
+          mode: 'cart_list',
+          catalogProducts: products.map((p) => ({
+            id: p.id,
+            name: p.name,
+            hindiName: p.hindiName,
+          })),
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || data.error || 'Failed to scan item list');
+      }
+
+      const scannedItems: Array<{
+        rawName?: string;
+        productName?: string;
+        matchedProductId?: string;
+        cartonQty?: number;
+        pieceQty?: number;
+      }> = Array.isArray(data.items) ? data.items : [];
+
+      if (scannedItems.length === 0) {
+        showToast({
+          type: 'warning',
+          title: lang === 'hi' ? 'कोई आइटम नहीं मिला' : 'No Items Detected',
+          message:
+            lang === 'hi'
+              ? 'फोटो में आइटम की लिस्ट साफ़ नहीं दिखी। कृपया साफ़ फोटो लेकर दोबारा कोशिश करें।'
+              : 'Could not detect items in the image. Please try a clearer photo.',
+        });
+        setIsScanningList(false);
+        return;
+      }
+
+      const nextCart = [...cart];
+      const addedProductIds: string[] = [];
+      const unmatchedNames: string[] = [];
+      let addedItemsCount = 0;
+      let addedTotalLadi = 0;
+
+      scannedItems.forEach((sc) => {
+        const rawLabel = (sc.rawName || sc.productName || '').trim();
+        const matchedProd = findBestInventoryMatchForScan(rawLabel, sc.matchedProductId);
+        if (!matchedProd) {
+          if (rawLabel) unmatchedNames.push(rawLabel);
+          return;
+        }
+
+        let cQty = Math.max(0, Math.round(Number(sc.cartonQty) || 0));
+        let pQty = Math.max(0, Math.round(Number(sc.pieceQty) || 0));
+        if (cQty === 0 && pQty === 0) {
+          pQty = 1;
+        }
+
+        addedItemsCount += 1;
+        addedTotalLadi += cQty * matchedProd.packSize + pQty;
+        addedProductIds.push(matchedProd.id);
+
+        const existingIdx = nextCart.findIndex((c) => c.productId === matchedProd.id);
+        if (existingIdx > -1) {
+          const existing = nextCart[existingIdx];
+          const newCartonQty = existing.cartonQty + cQty;
+          const newPieceQty = existing.pieceQty + pQty;
+          const newTotalPieces = newCartonQty * existing.packSize + newPieceQty;
+          nextCart[existingIdx] = {
+            ...existing,
+            cartonQty: newCartonQty,
+            pieceQty: newPieceQty,
+            totalPieces: newTotalPieces,
+            totalAmount: calculateItemTotal(
+              newCartonQty,
+              newPieceQty,
+              existing.cartonPrice,
+              existing.piecePrice
+            ),
+          };
+        } else {
+          const totalPieces = cQty * matchedProd.packSize + pQty;
+          nextCart.push({
+            productId: matchedProd.id,
+            productName: matchedProd.name,
+            packSize: matchedProd.packSize,
+            cartonQty: cQty,
+            pieceQty: pQty,
+            totalPieces,
+            cartonPrice: matchedProd.salePriceCarton,
+            piecePrice: matchedProd.salePricePiece,
+            totalAmount: calculateItemTotal(
+              cQty,
+              pQty,
+              matchedProd.salePriceCarton,
+              matchedProd.salePricePiece
+            ),
+          });
+        }
+      });
+
+      if (addedItemsCount === 0) {
+        showToast({
+          type: 'warning',
+          title:
+            lang === 'hi'
+              ? 'लिस्ट के आइटम इन्वेंटरी में नहीं मिले'
+              : 'No Matching Products in Inventory',
+          message:
+            unmatchedNames.length > 0
+              ? lang === 'hi'
+                ? `स्कैन हुए नाम (${unmatchedNames.slice(0, 4).join(', ')}) आपके स्टॉक आइटम से मैच नहीं हुए।`
+                : `Scanned items (${unmatchedNames.slice(0, 4).join(', ')}) did not match your inventory.`
+              : lang === 'hi'
+              ? 'कोई मैचिंग आइटम नहीं मिला।'
+              : 'Could not match scanned items with your inventory.',
+        });
+        setIsScanningList(false);
+        return;
+      }
+
+      if (
+        typeof data.customerName === 'string' &&
+        data.customerName.trim() &&
+        !customerName.trim()
+      ) {
+        setCustomerName(data.customerName.trim());
+      }
+
+      setCart(nextCart);
+      if (!cartSchemeFreeProductId && addedProductIds.length > 0) {
+        setCartSchemeFreeProductId(addedProductIds[0]);
+      }
+      setRecentlyAddedIds((prev) => [
+        ...addedProductIds,
+        ...prev.filter((id) => !addedProductIds.includes(id)),
+      ]);
+      setErrorMessage(null);
+
+      // Automatically open Full-Page Cart View as requested!
+      setIsCartOpen(true);
+
+      showToast({
+        type: 'success',
+        title:
+          lang === 'hi'
+            ? `📸 ${addedItemsCount} आइटम (${addedTotalLadi} लड़ी) कार्ट में जुड़ गए!`
+            : `📸 Added ${addedItemsCount} Scanned Items (${addedTotalLadi} Ladi) to Cart!`,
+        message:
+          unmatchedNames.length > 0
+            ? lang === 'hi'
+              ? `कार्ट खोल दिया गया है। (इन्वेंटरी में नहीं मिले: ${unmatchedNames.slice(0, 3).join(', ')})`
+              : `Opened Cart view. (Unmatched: ${unmatchedNames.slice(0, 3).join(', ')})`
+            : lang === 'hi'
+            ? 'लिस्ट स्कैन होकर सभी आइटम कार्ट में जुड़ गए हैं।'
+            : 'Scanned items added and Cart opened for review.',
+        duration: 3200,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: lang === 'hi' ? 'लिस्ट स्कैन नहीं हो पाई' : 'Scan Failed',
+        message:
+          err?.message ||
+          (lang === 'hi'
+            ? 'फोटो स्कैन करने में समस्या आई। कृपया दोबारा कोशिश करें।'
+            : 'Could not scan the item list image. Please try again.'),
+      });
+    } finally {
+      setIsScanningList(false);
+    }
+  };
+
   return (
     <div className="space-y-3 pb-36">
       {/* Compact Top Header Bar with Sleek Mode Switcher (New Sale Bill vs Old Pad Udhar Bill) */}
       <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 shadow-2xs space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white shrink-0 whitespace-nowrap">
               {isOldPadBill
                 ? lang === 'hi'
-                  ? 'पुराना पैड उधार बिल'
-                  : 'Old Pad Udhar Bill'
+                  ? 'पैड उधार बिल'
+                  : 'Pad Bill'
                 : lang === 'hi'
-                ? 'नया बिल (Billing)'
-                : 'New Sale Bill'}
+                ? 'नया बिल'
+                : 'New Bill'}
             </h2>
             <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
+              className={`text-[11px] font-bold px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
                 isOldPadBill
                   ? 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800'
                   : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200 dark:border-emerald-800'
@@ -2022,20 +2327,128 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowTopUpiQr(!showTopUpiQr)}
-            className={`px-2.5 py-1.5 rounded-xl border transition active:scale-95 flex items-center gap-1 text-xs font-extrabold shrink-0 whitespace-nowrap ${
-              showTopUpiQr
-                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                : 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
-            }`}
-            title={lang === 'hi' ? 'UPI QR स्कैन पेमेंट दिखाएं' : 'Show UPI QR Scanner'}
-          >
-            <QrCode className="w-3.5 h-3.5 shrink-0" />
-            <span>UPI QR</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Hidden file inputs for Camera Capture & Gallery Upload of Item Lists */}
+            <input
+              ref={listCameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleScanItemListFile}
+              className="hidden"
+            />
+            <input
+              ref={listUploadInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleScanItemListFile}
+              className="hidden"
+            />
+
+            {/* Camera Icon with 2-Icon Popup (Camera & Upload) to Scan Item List into Cart */}
+            <div className="relative">
+              <button
+                type="button"
+                disabled={isScanningList}
+                onClick={() => setIsScanPopupOpen((prev) => !prev)}
+                className={`p-2 rounded-xl border transition active:scale-95 flex items-center justify-center shrink-0 ${
+                  isScanPopupOpen || isScanningList
+                    ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                    : 'bg-violet-50 dark:bg-violet-950/60 border-violet-200 dark:border-violet-800 text-violet-700 dark:text-violet-300 hover:bg-violet-100'
+                }`}
+                title={
+                  lang === 'hi'
+                    ? 'पर्ची / आइटम लिस्ट स्कैन करके कार्ट में जोड़ें'
+                    : 'Scan item list photo into Cart'
+                }
+                aria-label="Scan item list"
+              >
+                {isScanningList ? (
+                  <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                ) : (
+                  <Camera className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+
+              {/* 2-Icon Popup: 1. Camera, 2. Upload */}
+              <AnimatePresence>
+                {isScanPopupOpen && (
+                  <>
+                    <div
+                      onClick={() => setIsScanPopupOpen(false)}
+                      className="fixed inset-0 z-40"
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.9, y: -6 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.9, y: -6 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 mt-1.5 z-50 bg-white dark:bg-slate-900 border-2 border-violet-300 dark:border-violet-700 rounded-2xl shadow-2xl p-2 flex items-center gap-2 min-w-[176px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsScanPopupOpen(false);
+                          listCameraInputRef.current?.click();
+                        }}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white flex flex-col items-center justify-center gap-1 shadow-xs active:scale-95 transition"
+                        title={lang === 'hi' ? 'कैमरा से फोटो खींचें' : 'Take Photo with Camera'}
+                      >
+                        <Camera className="w-5 h-5" />
+                        <span className="text-[10px] font-black whitespace-nowrap">
+                          {lang === 'hi' ? 'कैमरा (Camera)' : 'Camera'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsScanPopupOpen(false);
+                          listUploadInputRef.current?.click();
+                        }}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex flex-col items-center justify-center gap-1 shadow-xs active:scale-95 transition"
+                        title={lang === 'hi' ? 'गैलरी से फोटो अपलोड करें' : 'Upload Photo from Gallery'}
+                      >
+                        <Upload className="w-5 h-5" />
+                        <span className="text-[10px] font-black whitespace-nowrap">
+                          {lang === 'hi' ? 'अपलोड (Upload)' : 'Upload'}
+                        </span>
+                      </button>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTopUpiQr(!showTopUpiQr)}
+              className={`px-2.5 py-1.5 rounded-xl border transition active:scale-95 flex items-center gap-1 text-xs font-extrabold shrink-0 whitespace-nowrap ${
+                showTopUpiQr
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
+              }`}
+              title={lang === 'hi' ? 'UPI QR स्कैन पेमेंट दिखाएं' : 'Show UPI QR Scanner'}
+            >
+              <QrCode className="w-3.5 h-3.5 shrink-0" />
+              <span>UPI QR</span>
+            </button>
+          </div>
         </div>
+
+        {/* Active Scanning Progress Banner when scanning an item list */}
+        {isScanningList && (
+          <div className="p-2.5 rounded-xl bg-violet-600 text-white flex items-center justify-between gap-2 shadow-sm animate-pulse">
+            <div className="flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span className="text-xs font-black">
+                {lang === 'hi'
+                  ? 'पर्ची / आइटम लिस्ट स्कैन हो रही है... कार्ट में जोड़ा जा रहा है'
+                  : 'Scanning item list & adding items to Cart...'}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Instant UPI QR Display in Top Bar when toggled */}
         {showTopUpiQr && (

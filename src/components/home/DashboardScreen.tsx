@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bill, Expense, PaymentRecord, Product, ShopSettings } from '../../types';
 import { decomposePieces, isLowStock } from '../../utils/stockLogic';
 import { getLocalDateKey, formatDateGroupHeader } from '../../utils/dateUtils';
+import { calculateBillProfitBreakdown, resolveProductBuyPricePerLadi } from '../../utils/analyticsLogic';
 import { TabKey } from '../layout/BottomNavigation';
 import {
   TrendingUp,
@@ -107,20 +108,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
   const todayExpensesTotal = todayExpensesList.reduce((acc, e) => acc + e.amount, 0);
 
-  // Profit calculation for today (Gross vs True Net)
+  // Unified Profit calculation for today (Gross vs True Net, identical to ProfitAnalysisSection)
   let todayGrossProfit = 0;
   todayBills.forEach((bill) => {
-    bill.items.forEach((item) => {
-      const prod = products.find((p) => p.id === item.productId);
-      if (prod && prod.packSize > 0) {
-        const costPerPiece = prod.purchaseRateCarton / prod.packSize;
-        const totalPiecesSold = item.totalPieces;
-        const totalCost = costPerPiece * totalPiecesSold;
-        todayGrossProfit += item.totalAmount - totalCost;
-      }
-    });
+    const breakdown = calculateBillProfitBreakdown(bill, products);
+    todayGrossProfit += breakdown.totalProfit;
   });
-  if (todayGrossProfit < 0) todayGrossProfit = 0;
 
   // True Net Profit: Gross Profit minus operating expenses
   const todayNetProfit = todayGrossProfit - todayExpensesTotal;
@@ -132,9 +125,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   products.forEach((p) => {
     totalStockPieces += p.totalPieces;
-    const { cartons, loosePieces } = decomposePieces(p.totalPieces, p.packSize);
+    const { cartons } = decomposePieces(p.totalPieces, p.packSize);
     totalCartonsEquivalent += cartons;
-    const costPerPiece = p.purchaseRateCarton / (p.packSize || 1);
+    const costPerPiece = resolveProductBuyPricePerLadi(p, p.packSize);
     totalStockValuePurchase += p.totalPieces * costPerPiece;
   });
 

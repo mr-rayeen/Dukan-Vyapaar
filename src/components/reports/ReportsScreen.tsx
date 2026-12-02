@@ -818,6 +818,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           expenses={expenses}
           settings={settings}
           onOpenExpenseModal={onOpenExpenseModal}
+          onViewBill={onViewBill}
           lang={lang}
         />
       )}

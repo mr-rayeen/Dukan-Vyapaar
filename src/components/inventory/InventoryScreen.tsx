@@ -33,9 +33,13 @@ import {
   Camera,
   ZoomIn,
   GitMerge,
+  LayoutGrid,
+  List,
+  Package,
 } from 'lucide-react';
 
 type InventorySortOption = 'default' | 'stock_asc' | 'name_asc';
+type InventoryViewMode = 'list' | 'grid';
 
 interface InventoryScreenProps {
   products: Product[];
@@ -84,9 +88,26 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [filterLowStockOnly, setFilterLowStockOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<InventorySortOption>('default');
+  const [viewMode, setViewMode] = useState<InventoryViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('bhatia_inventory_view_mode');
+      return saved === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState<boolean>(false);
   const [auditScopedIds, setAuditScopedIds] = useState<string[] | undefined>(undefined);
+
+  const handleToggleViewMode = (mode: InventoryViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('bhatia_inventory_view_mode', mode);
+    } catch {
+      // ignore storage error
+    }
+  };
 
   // Product Image Showcase Viewer & Direct Upload State
   const [viewerProduct, setViewerProduct] = useState<Product | null>(null);
@@ -435,7 +456,10 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
 
           <button
             type="button"
-            onClick={() => setSelectedCategory('all')}
+            onClick={() => {
+              setSelectedCategory('all');
+              setFilterLowStockOnly(false);
+            }}
             className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 transition active:scale-95 ${
               selectedCategory === 'all' && !filterLowStockOnly
                 ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
@@ -454,7 +478,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 setFilterLowStockOnly(false);
               }}
               className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 transition active:scale-95 ${
-                selectedCategory === cat
+                selectedCategory === cat && !filterLowStockOnly
                   ? 'bg-blue-600 text-white shadow-2xs'
                   : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
               }`}
@@ -765,26 +789,49 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
         </div>
       )}
 
-      {/* Products List */}
+      {/* Products List / Grid Section */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <span className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wide block truncate">
-              {lang === 'hi' ? 'स्टॉक सूची (Product Master)' : 'Products in Master'} ({filteredProducts.length})
+              {lang === 'hi' ? 'स्टॉक सूची (Products)' : 'Products'} ({filteredProducts.length})
             </span>
             <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
               {lang === 'hi'
-                ? 'आइटम पर Hold करें चुनने व मर्ज करने के लिए'
-                : 'Hold any item to select & merge stocks'}
+                ? 'Hold करें सिलेक्ट व मर्ज के लिए'
+                : 'Hold item to select & merge'}
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {/* Single View Switcher Icon: Shows Grid icon when in List view, and List icon when in Grid view */}
+            <button
+              type="button"
+              onClick={() => handleToggleViewMode(viewMode === 'list' ? 'grid' : 'list')}
+              className="p-1.5 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 border border-slate-300/60 dark:border-slate-700 transition active:scale-95 flex items-center justify-center"
+              title={
+                viewMode === 'list'
+                  ? lang === 'hi'
+                    ? 'ग्रिड व्यू में बदलें (Grid View)'
+                    : 'Switch to Grid View'
+                  : lang === 'hi'
+                  ? 'लिस्ट व्यू में बदलें (List View)'
+                  : 'Switch to List View'
+              }
+              aria-label={viewMode === 'list' ? 'Switch to Grid View' : 'Switch to List View'}
+            >
+              {viewMode === 'list' ? (
+                <LayoutGrid className="w-4 h-4" />
+              ) : (
+                <List className="w-4 h-4" />
+              )}
+            </button>
+
             {/* Merge Icon Button in Inventory */}
             <button
               type="button"
               onClick={handleTriggerMergeAction}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 border ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 border ${
                 isSelectionMode && selectedIds.size >= 2
                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                   : autoDuplicateGroups.length > 0
@@ -798,7 +845,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               }
             >
               <GitMerge className="w-3.5 h-3.5" />
-              <span>{lang === 'hi' ? 'मर्ज (Merge)' : 'Merge'}</span>
+              <span>{lang === 'hi' ? 'मर्ज' : 'Merge'}</span>
               {isSelectionMode && selectedIds.size >= 2 ? (
                 <span className="px-1.5 py-0.2 rounded-full bg-white text-indigo-700 text-[9px] font-black">
                   {selectedIds.size}
@@ -819,7 +866,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   setIsSelectionMode(true);
                 }
               }}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 ${
                 isSelectionMode
                   ? 'bg-blue-600 text-white shadow-2xs'
                   : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300'
@@ -829,10 +876,8 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               <span>
                 {isSelectionMode
                   ? lang === 'hi'
-                    ? 'चयन बंद'
+                    ? 'बंद'
                     : 'Exit'
-                  : lang === 'hi'
-                  ? 'Select'
                   : 'Select'}
               </span>
             </button>
@@ -854,7 +899,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             </button>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3'
+                : 'space-y-2'
+            }
+          >
             {filteredProducts.map((product) => {
               const { cartons: boxes, loosePieces: looseLadi } = decomposePieces(
                 product.totalPieces,
@@ -866,12 +917,16 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
               );
               const isZero = product.totalPieces <= 0;
               const isSelected = selectedIds.has(product.id);
+              const productImages = getProductImages(product);
+              const coverImg = productImages[0];
 
               if (!isSelectionMode && deletingProductId === product.id) {
                 return (
                   <div
                     key={product.id}
-                    className="p-3 bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-300 dark:border-rose-800 rounded-xl flex items-center justify-between gap-2 shadow-xs animate-in fade-in"
+                    className={`p-2.5 bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-300 dark:border-rose-800 rounded-xl flex items-center justify-between gap-2 shadow-xs animate-in fade-in ${
+                      viewMode === 'grid' ? 'col-span-2 sm:col-span-3 md:col-span-4' : ''
+                    }`}
                   >
                     <div className="min-w-0 flex-1">
                       <span className="text-xs font-black text-rose-900 dark:text-rose-200 block truncate">
@@ -911,6 +966,239 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 );
               }
 
+              // GRID VIEW CARD (Catalog Style Top Photo Card + All Inventory Details)
+              if (viewMode === 'grid') {
+                return (
+                  <div
+                    key={product.id}
+                    onTouchStart={(e) => {
+                      const touch = e.touches[0];
+                      handlePressStart(product.id, touch?.clientX, touch?.clientY);
+                    }}
+                    onTouchEnd={handlePressCancel}
+                    onTouchCancel={handlePressCancel}
+                    onTouchMove={handleTouchMoveCheck}
+                    onMouseDown={(e) => {
+                      if (e.button !== 0) return;
+                      handlePressStart(product.id, e.clientX, e.clientY);
+                    }}
+                    onMouseUp={handlePressCancel}
+                    onMouseLeave={handlePressCancel}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      handlePressCancel();
+                      setIsSelectionMode(true);
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        next.add(product.id);
+                        return next;
+                      });
+                    }}
+                    onClick={() => {
+                      if (longPressTriggeredRef.current) {
+                        longPressTriggeredRef.current = false;
+                        return;
+                      }
+                      if (isSelectionMode) {
+                        toggleSelectProduct(product.id);
+                      } else {
+                        onSelectProduct(product);
+                      }
+                    }}
+                    className={`rounded-2xl border overflow-hidden flex flex-col justify-between cursor-pointer transition select-none shadow-2xs hover:shadow-md ${
+                      isSelected
+                        ? 'bg-blue-50/70 dark:bg-blue-950/30 border-2 border-blue-600 ring-1 ring-blue-500/30'
+                        : lowStock
+                        ? 'bg-white dark:bg-slate-800 border-rose-300 dark:border-rose-800'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                    }`}
+                  >
+                    <div>
+                      {/* Top Product Photo Area (Catalog Grid Style) */}
+                      <div className="relative h-36 sm:h-40 w-full bg-slate-100 dark:bg-slate-900 flex items-center justify-center overflow-hidden group">
+                        {coverImg ? (
+                          <img
+                            src={coverImg}
+                            alt={product.name}
+                            onClick={(e) => {
+                              if (!isSelectionMode) {
+                                e.stopPropagation();
+                                setViewerProduct(product);
+                              }
+                            }}
+                            className="w-full h-full object-cover group-hover:scale-105 transition duration-200"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-slate-800 to-slate-900 text-white">
+                            <Package className="w-8 h-8 text-emerald-400 mb-1.5" />
+                            <span className="text-xs font-black line-clamp-2">
+                              {product.name}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Top-Left: Multi-Select Checkbox or Multi-Photo Count Badge */}
+                        {isSelectionMode ? (
+                          <div className="absolute top-2 left-2 z-10">
+                            {isSelected ? (
+                              <div className="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow">
+                                <CheckSquare className="w-4 h-4" />
+                              </div>
+                            ) : (
+                              <div className="w-6 h-6 rounded-lg bg-black/50 border-2 border-white/80 flex items-center justify-center" />
+                            )}
+                          </div>
+                        ) : productImages.length > 1 ? (
+                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/70 text-white text-[10px] font-black">
+                            {productImages.length} {lang === 'hi' ? 'फोटो' : 'Photos'}
+                          </span>
+                        ) : null}
+
+                        {/* Top-Right: Low Stock Alert Badge */}
+                        {lowStock && (
+                          <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black uppercase shadow">
+                            Low Stock
+                          </span>
+                        )}
+
+                        {/* Bottom-Left on Photo: Pack Size Pill */}
+                        <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-emerald-950/85 text-emerald-300 border border-emerald-500/40 text-[9px] font-extrabold backdrop-blur-2xs">
+                          1 Box = {product.packSize} Ladi
+                        </span>
+
+                        {/* Bottom-Right on Photo: Zoom Photo or Upload Photo Button */}
+                        {!isSelectionMode && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (coverImg) {
+                                setViewerProduct(product);
+                              } else if (onUpdateProductImage) {
+                                setPhotoUploadTargetProduct(product);
+                                quickPhotoInputRef.current?.click();
+                              } else {
+                                onSelectProduct(product);
+                              }
+                            }}
+                            className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/65 hover:bg-black/80 text-white transition active:scale-95"
+                            title={
+                              coverImg
+                                ? lang === 'hi'
+                                  ? 'फोटो ज़ूम करें'
+                                  : 'Zoom Photo'
+                                : lang === 'hi'
+                                ? 'फोटो लगाएं'
+                                : 'Set Product Image'
+                            }
+                          >
+                            {coverImg ? (
+                              <ZoomIn className="w-3.5 h-3.5" />
+                            ) : (
+                              <Camera className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Product Details Section (All Inventory Details Included) */}
+                      <div className="p-2.5 space-y-1">
+                        {/* Category */}
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[9px] font-bold text-blue-600 dark:text-blue-400 uppercase truncate">
+                            {product.category || 'General'}
+                          </span>
+                        </div>
+
+                        {/* Product Name & Optional Hindi Name */}
+                        <h4
+                          className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug"
+                          title={product.name}
+                        >
+                          {product.name}
+                        </h4>
+                        {product.hindiName && (
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                            {product.hindiName}
+                          </span>
+                        )}
+
+                        {/* Stock Details: Boxes + Loose Ladi & Total Ladi */}
+                        <div className="pt-0.5">
+                          <div
+                            className={`text-xs font-black ${
+                              isZero
+                                ? 'text-rose-500'
+                                : lowStock
+                                ? 'text-amber-500'
+                                : 'text-slate-900 dark:text-white'
+                            }`}
+                          >
+                            {boxes} Box + {looseLadi} Ladi
+                          </div>
+                          <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            ({product.totalPieces} Total Ladi)
+                          </div>
+                        </div>
+
+                        {/* Sale Price Details: Box & Ladi */}
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold pt-0.5">
+                          Sale:{' '}
+                          <strong className="text-slate-900 dark:text-white font-black">
+                            ₹{product.salePriceCarton}
+                          </strong>
+                          /Box •{' '}
+                          <strong className="text-slate-900 dark:text-white font-black">
+                            ₹{product.salePricePiece}
+                          </strong>
+                          /Ladi
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bottom Action Bar: + Stock Button & Red Delete Icon */}
+                    {!isSelectionMode && (
+                      <div
+                        className="px-2.5 pb-2.5 flex items-center gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onOpenAddStock) {
+                              onOpenAddStock(product);
+                            } else {
+                              onSelectProduct(product);
+                            }
+                          }}
+                          className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center justify-center gap-1 transition active:scale-95 shadow-2xs"
+                          title={
+                            lang === 'hi'
+                              ? 'स्टॉक जोड़ें व भाव सेट करें'
+                              : 'Add Stock & Prices'
+                          }
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'स्टॉक' : 'Stock'}</span>
+                        </button>
+
+                        {onDeleteProduct && (
+                          <button
+                            type="button"
+                            onClick={() => setDeletingProductId(product.id)}
+                            className="p-2 text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/80 rounded-xl transition active:scale-95 shrink-0"
+                            title={lang === 'hi' ? 'सामान हटाएं (Delete)' : 'Delete Item'}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              // LIST VIEW ROW: Left Image spanning full height of all rows + 4 structured rows on the right
               return (
                 <div
                   key={product.id}
@@ -948,17 +1236,17 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                       onSelectProduct(product);
                     }
                   }}
-                  className={`bg-white dark:bg-slate-800 border rounded-xl p-3 shadow-2xs cursor-pointer transition select-none flex items-center justify-between gap-3 ${
+                  className={`bg-white dark:bg-slate-800 border rounded-2xl p-3 shadow-2xs cursor-pointer transition select-none flex items-stretch gap-3 ${
                     isSelected
                       ? 'border-2 border-blue-600 bg-blue-50/50 dark:bg-blue-950/30 ring-1 ring-blue-500/30'
                       : lowStock
-                      ? 'border-rose-300 bg-rose-50/20 dark:border-rose-800'
-                      : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                      ? 'border-rose-300/80 bg-rose-50/15 dark:border-rose-800/80'
+                      : 'border-slate-200 dark:border-slate-700/80 hover:border-blue-400'
                   }`}
                 >
                   {/* Selection Checkbox when in Multi-Select Mode */}
                   {isSelectionMode && (
-                    <div className="shrink-0">
+                    <div className="shrink-0 flex items-center">
                       {isSelected ? (
                         <div className="w-6 h-6 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-2xs">
                           <CheckSquare className="w-4 h-4" />
@@ -971,168 +1259,158 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     </div>
                   )}
 
-                  {/* Product Image Thumbnail (Click to open full-screen carousel for customer, or tap camera to set photo) */}
-                  {!isSelectionMode && (
-                    <div className="shrink-0">
-                      {getProductImages(product).length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setViewerProduct(product);
-                          }}
-                          className="w-12 h-12 rounded-xl overflow-hidden border-2 border-emerald-400 dark:border-emerald-600 bg-white relative group shadow-2xs block"
-                          title={
-                            lang === 'hi'
-                              ? 'ग्राहक को फोटो कैरोसेल दिखाने के लिए क्लिक करें'
-                              : 'Tap to show full-screen photo carousel to customer'
-                          }
-                        >
-                          <img
-                            src={getProductImages(product)[0]}
-                            alt={product.name}
-                            className="w-full h-full object-cover group-hover:scale-105 transition"
-                          />
-                          {getProductImages(product).length > 1 && (
-                            <span className="absolute top-0.5 left-0.5 px-1 rounded bg-emerald-600 text-white text-[8px] font-black leading-tight shadow">
-                              {getProductImages(product).length}
-                            </span>
-                          )}
-                          <span className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-md bg-black/65 text-white flex items-center justify-center">
-                            <ZoomIn className="w-2.5 h-2.5" />
-                          </span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (onUpdateProductImage) {
-                              setPhotoUploadTargetProduct(product);
-                              quickPhotoInputRef.current?.click();
-                            } else {
-                              onSelectProduct(product);
-                            }
-                          }}
-                          className="w-12 h-12 rounded-xl border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 hover:border-blue-500 hover:text-blue-600 text-slate-400 flex flex-col items-center justify-center transition active:scale-95"
-                          title={
-                            lang === 'hi'
-                              ? 'प्रोडक्ट की फोटो लगाएं'
-                              : 'Set Product Image'
-                          }
-                        >
-                          <Camera className="w-4 h-4" />
-                          <span className="text-[8px] font-extrabold mt-0.5">
-                            {lang === 'hi' ? '+ फोटो' : 'Photo'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="min-w-0 flex-1">
-                    {/* Product Name, Category Badge & Low Stock */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h4 className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                        {product.name}
-                      </h4>
-                      {product.category && (
-                        <span className="px-1.5 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[9px] font-bold rounded shrink-0">
-                          {product.category}
-                        </span>
-                      )}
-                      {lowStock && (
-                        <span className="px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[9px] font-black rounded uppercase shrink-0">
-                          Low Stock
-                        </span>
-                      )}
-                    </div>
-
-                    {product.hindiName && (
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
-                        {product.hindiName}
-                      </span>
-                    )}
-
-                    {/* Stock Math Badges */}
-                    <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                      {/* Saved Pack Size Pill */}
-                      <span className="text-[10px] font-extrabold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
-                        1 Box = {product.packSize} Ladi
-                      </span>
-
-                      {/* Displayed Stock in Boxes + Loose Ladi */}
-                      <span
-                        className={`text-[11px] font-black ${
-                          isZero
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : 'text-slate-800 dark:text-slate-200'
-                        }`}
-                      >
-                        {boxes} Box + {looseLadi} Ladi
-                      </span>
-
-                      {/* Total ladi */}
-                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                        ({product.totalPieces} Total Ladi)
-                      </span>
-                    </div>
-
-                    {/* Pricing */}
-                    <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1 font-medium">
-                      Sale:{' '}
-                      <strong className="text-slate-900 dark:text-white">
-                        ₹{product.salePriceCarton}
-                      </strong>
-                      /Box •{' '}
-                      <strong className="text-slate-900 dark:text-white">
-                        ₹{product.salePricePiece}
-                      </strong>
-                      /Ladi
-                    </div>
-                  </div>
-
-                  {!isSelectionMode && (
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  {/* Left Side: Product Image matching full height of all rows */}
+                  <div className="w-24 sm:w-28 shrink-0 self-stretch flex">
+                    {productImages.length > 0 ? (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (onOpenAddStock) {
-                            onOpenAddStock(product);
+                          setViewerProduct(product);
+                        }}
+                        className="w-full h-full min-h-[104px] rounded-xl overflow-hidden border-2 border-emerald-400 dark:border-emerald-600 bg-white relative group shadow-2xs block"
+                        title={
+                          lang === 'hi'
+                            ? 'फोटो देखने के लिए क्लिक करें'
+                            : 'Tap to view product photo'
+                        }
+                      >
+                        <img
+                          src={productImages[0]}
+                          alt={product.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition"
+                        />
+                        {productImages.length > 1 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black leading-tight shadow">
+                            {productImages.length}
+                          </span>
+                        )}
+                        <span className="absolute bottom-1 right-1 w-5 h-5 rounded-md bg-black/65 text-white flex items-center justify-center">
+                          <ZoomIn className="w-3 h-3" />
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onUpdateProductImage) {
+                            setPhotoUploadTargetProduct(product);
+                            quickPhotoInputRef.current?.click();
                           } else {
                             onSelectProduct(product);
                           }
                         }}
-                        className="px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 text-xs font-bold rounded-lg shadow-2xs active:scale-95 transition flex items-center gap-1"
-                        title={
-                          lang === 'hi'
-                            ? 'स्टॉक जोड़ें व भाव सेट करें'
-                            : 'Add Stock & Prices'
-                        }
+                        className="w-full h-full min-h-[104px] rounded-xl border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/60 hover:border-blue-500 hover:text-blue-600 text-slate-400 flex flex-col items-center justify-center gap-1 transition active:scale-95"
+                        title={lang === 'hi' ? 'फोटो लगाएं' : 'Set Product Image'}
                       >
-                        <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>{lang === 'hi' ? 'स्टॉक' : 'Stock'}</span>
+                        <Camera className="w-5 h-5" />
+                        <span className="text-[10px] font-extrabold">
+                          {lang === 'hi' ? '+ फोटो' : 'Photo'}
+                        </span>
                       </button>
+                    )}
+                  </div>
 
-                      {onDeleteProduct && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDeletingProductId(product.id);
-                          }}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition active:scale-95"
-                          title={lang === 'hi' ? 'सामान हटाएं (Delete)' : 'Delete Item'}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                      <div className="text-slate-400">
-                        <ChevronRight className="w-5 h-5" />
+                  {/* Right Side: 4 Structured Rows */}
+                  <div className="min-w-0 flex-1 flex flex-col justify-between gap-1.5">
+                    {/* Row 1: Product Name + Category / Low Stock Badge */}
+                    <div className="flex items-center justify-between gap-1.5">
+                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                        {product.name}
+                      </h4>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {product.category && (
+                          <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-bold rounded-md">
+                            {product.category}
+                          </span>
+                        )}
+                        {lowStock && (
+                          <span className="px-1.5 py-0.5 bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[9px] font-black rounded-md uppercase">
+                            Low
+                          </span>
+                        )}
                       </div>
                     </div>
-                  )}
+
+                    {/* Row 2: Stock & 1 Box = X Ladi */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`text-xs font-black ${
+                          isZero
+                            ? 'text-rose-500'
+                            : lowStock
+                            ? 'text-amber-500'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {boxes} Box + {looseLadi} Ladi
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        ({product.totalPieces} Ladi)
+                      </span>
+                      <span className="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800">
+                        1 Box = {product.packSize} Ladi
+                      </span>
+                    </div>
+
+                    {/* Row 3: Price */}
+                    <div className="text-xs text-slate-600 dark:text-slate-400 font-semibold">
+                      Sale:{' '}
+                      <strong className="text-slate-900 dark:text-white font-black">
+                        ₹{product.salePriceCarton}
+                      </strong>
+                      /Box •{' '}
+                      <strong className="text-slate-900 dark:text-white font-black">
+                        ₹{product.salePricePiece}
+                      </strong>
+                      /Ladi
+                    </div>
+
+                    {/* Row 4: + Stock Button & Red Delete Icon */}
+                    {!isSelectionMode && (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (onOpenAddStock) {
+                                onOpenAddStock(product);
+                              } else {
+                                onSelectProduct(product);
+                              }
+                            }}
+                            className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-400/80 dark:border-emerald-700 text-xs font-extrabold rounded-xl shadow-2xs active:scale-95 transition flex items-center gap-1"
+                            title={
+                              lang === 'hi'
+                                ? 'स्टॉक जोड़ें व भाव सेट करें'
+                                : 'Add Stock & Prices'
+                            }
+                          >
+                            <Plus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>{lang === 'hi' ? 'स्टॉक' : 'Stock'}</span>
+                          </button>
+
+                          {onDeleteProduct && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeletingProductId(product.id);
+                              }}
+                              className="p-1.5 text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/80 rounded-xl transition active:scale-95"
+                              title={lang === 'hi' ? 'सामान हटाएं (Delete)' : 'Delete Item'}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+
+                        <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}
