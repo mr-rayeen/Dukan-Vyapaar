@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import { Bill, ShopSettings } from '../types';
 import { getCleanQrDataUrl } from './upiQrUtils';
 import { getBillInvoiceDisplayRows } from './mixBoxUtils';
+import { buildCustomerDirectory, normalizeForSpaceInsensitiveSearch } from './searchUtils';
 
 /**
  * GST State Code Map for standard Indian states
@@ -186,7 +187,38 @@ function renderInvoiceBlock(
   doc.text(`Customer: ${sanitizePdfText(bill.customerName, 'Cash Customer')}`, leftX, y);
   const placeOfSupply = getPlaceOfSupply(settings);
   doc.text(`Place of Supply: ${placeOfSupply}`, rightX, y, { align: 'right' });
-  y += isHalfPage ? 3.8 : 4.8;
+  y += isHalfPage ? 3.8 : 4.6;
+
+  // Customer Address & Phone (resolve from saved customer directory if missing on older bill)
+  let rawAddress = bill.customerAddress?.trim() || '';
+  let rawPhone = bill.customerPhone?.trim() || '';
+  if ((!rawAddress || !rawPhone) && bill.customerName) {
+    const normCust = normalizeForSpaceInsensitiveSearch(bill.customerName);
+    if (normCust && normCust !== 'cashcustomer' && normCust !== 'cash') {
+      const matchedCust = buildCustomerDirectory().find(
+        (c) => normalizeForSpaceInsensitiveSearch(c.name) === normCust
+      );
+      if (!rawAddress && matchedCust?.address) {
+        rawAddress = matchedCust.address.trim();
+      }
+      if (!rawPhone && matchedCust?.phone) {
+        rawPhone = matchedCust.phone.trim();
+      }
+    }
+  }
+
+  const cleanCustomerAddress = sanitizePdfText(rawAddress, '');
+  if (cleanCustomerAddress) {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(30, 41, 59); // Slate 800
+    doc.text(`Address: ${cleanCustomerAddress}`, leftX, y);
+    if (rawPhone) {
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text(`Mob: ${rawPhone}`, rightX, y, { align: 'right' });
+    }
+    y += isHalfPage ? 3.8 : 4.6;
+  }
 
   // Payment Status
   const isUdhar = bill.paymentMethod === 'udhar';
@@ -207,6 +239,7 @@ function renderInvoiceBlock(
     }
   }
 
+  doc.setFont('helvetica', 'bold');
   if (isUdhar && !isFullyPaid) {
     doc.setTextColor(225, 29, 72); // Rose 600
   } else {
@@ -214,47 +247,58 @@ function renderInvoiceBlock(
   }
   doc.text(paymentText, leftX, y);
 
-  if (bill.customerPhone) {
+  if (rawPhone && !cleanCustomerAddress) {
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(71, 85, 105);
-    doc.text(`Mob: ${bill.customerPhone}`, rightX, y, { align: 'right' });
+    doc.text(`Mob: ${rawPhone}`, rightX, y, { align: 'right' });
   }
 
-  y += isHalfPage ? 2.5 : 4;
+  y += isHalfPage ? 2.5 : 3.5;
 
-  // Dashed separator below metadata
-  doc.setDrawColor(203, 213, 225); // Slate 300
-  doc.setLineWidth(0.2);
-  drawDashedHLine(doc, leftX, rightX, y, 1.8, 1.2);
-  y += isHalfPage ? 3.5 : 5;
+  // 5. Full 4-Sided Bordered Items Table
+  // Column geometry:
+  // Col 1 (Ladi): 14 -> 27 (center 20.5)
+  // Col 2 (Item Description): 27 -> 119 (text at 29, wrap width 88)
+  // Col 3 (Rate / Pack): 119 -> 147 (text at 121)
+  // Col 4 (Quantity): 147 -> 173 (text at 149)
+  // Col 5 (Amount): 173 -> 196 (right-aligned at 194)
+  const tableLeftX = leftX; // 14
+  const tableRightX = rightX; // 196
+  const vLine1 = 27;
+  const vLine2 = 119;
+  const vLine3 = 147;
+  const vLine4 = 173;
 
-  // 5. Table Header
-  // Columns: # (14), Item Description (24), Pack Size (115), Quantity (148), Amount (196 right)
-  const colIndex = 14;
-  const colDesc = 24;
-  const colPack = 118;
-  const colQty = 150;
-  const colAmt = 196;
+  const colLadiCenter = (tableLeftX + vLine1) / 2; // 20.5
+  const colDesc = vLine1 + 2; // 29
+  const colDescWrapWidth = vLine2 - colDesc - 2; // 88
+  const colPack = vLine2 + 2; // 121
+  const colQty = vLine3 + 2; // 149
+  const colAmt = tableRightX - 2; // 194
 
-  // Line above table header
-  doc.setDrawColor(226, 232, 240); // Slate 200
-  doc.line(leftX, y, rightX, y);
-  y += isHalfPage ? 3.2 : 4.5;
+  const tableTopY = y;
+  const headerRowHeight = isHalfPage ? 5.2 : 6.4;
 
+  // Header shaded fill
+  doc.setFillColor(241, 245, 249); // Slate 100
+  doc.rect(tableLeftX, tableTopY, tableRightX - tableLeftX, headerRowHeight, 'F');
+
+  const headerTextY = tableTopY + (isHalfPage ? 3.6 : 4.4);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(isHalfPage ? 7 : 8);
-  doc.setTextColor(51, 65, 85); // Slate 700
-  doc.text('#', colIndex, y);
-  doc.text('Item Description', colDesc, y);
-  doc.text('Rate / Pack', colPack, y);
-  doc.text('Quantity', colQty, y);
-  doc.text('Amount', colAmt, y, { align: 'right' });
-  y += isHalfPage ? 1.5 : 2;
+  doc.setTextColor(30, 41, 59); // Slate 800
+  doc.text('Ladi', colLadiCenter, headerTextY, { align: 'center' });
+  doc.text('Item Description', colDesc, headerTextY);
+  doc.text('Rate / Pack', colPack, headerTextY);
+  doc.text('Quantity', colQty, headerTextY);
+  doc.text('Amount', colAmt, headerTextY, { align: 'right' });
 
-  // Line below table header
-  doc.setDrawColor(203, 213, 225);
-  doc.line(leftX, y, rightX, y);
-  y += isHalfPage ? 3.8 : 5;
+  y = tableTopY + headerRowHeight;
+
+  // Horizontal line below table header
+  doc.setDrawColor(148, 163, 184); // Slate 400
+  doc.setLineWidth(0.25);
+  doc.line(tableLeftX, y, tableRightX, y);
 
   // 6. Items Table Rows (Consolidated Mix Boxes + Same-Rate Grouped Ladi Items + Loose Items)
   const displayRows = getBillInvoiceDisplayRows(bill);
@@ -264,131 +308,174 @@ function renderInvoiceBlock(
 
   let totalQtySummaryLadi = 0;
   let totalBoxes = 0;
+  const rowPadTop = isHalfPage ? 3.3 : 4.2;
+  const rowPadBottom = isHalfPage ? 1.6 : 2.2;
+  const extraLineStep = isHalfPage ? 3.2 : 4.0;
 
-  displayRows.forEach((row, idx) => {
+  displayRows.forEach((row) => {
     totalBoxes += row.cartonQty;
     totalQtySummaryLadi += row.totalPhysicalLadi;
 
     const isBoldRow = row.isMixBox || Boolean(row.isSameRateGroup);
+    let textY = y + rowPadTop;
 
-    // Column #
-    doc.setFont('helvetica', isBoldRow ? 'bold' : 'normal');
-    doc.text(`${idx + 1}`, colIndex, y);
+    // Column 1: Total Ladi for that row / rate
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(isHalfPage ? 7.2 : 8.2);
+    doc.setTextColor(15, 23, 42);
+    doc.text(row.col1LadiText, colLadiCenter, textY, { align: 'center' });
 
-    // Rate / Pack Size
+    // Column 3: Rate / Pack Size
     doc.setFont('helvetica', 'normal');
-    doc.text(row.packSizeText, colPack, y);
+    doc.setFontSize(isHalfPage ? 7 : 8);
+    doc.text(row.packSizeText, colPack, textY);
 
-    // Quantity
+    // Column 4: Quantity
     doc.setFont('helvetica', isBoldRow ? 'bold' : 'normal');
-    doc.text(row.qtyText, colQty, y);
+    doc.text(row.qtyText, colQty, textY);
 
-    // Amount
-    doc.text(`Rs. ${row.amount.toFixed(2)}`, colAmt, y, { align: 'right' });
+    // Column 5: Amount
+    doc.text(`Rs. ${row.amount.toFixed(2)}`, colAmt, textY, { align: 'right' });
 
-    // Item Description:
-    // - Mix Box: "1 BOX NAMKEEN MIX (ItemA 5, ItemB 5...)"
-    // - Same-Rate Grouped Ladi: "3 - 1-Aloo Bhujia, 2-Moong Dal"
+    // Column 2: Item Description
     if (row.isMixBox && row.bracketBreakdown) {
       const cleanShort = sanitizePdfText(row.shortTitle, '1 Box Mix').toUpperCase();
       const cleanBreakdown = sanitizePdfText(row.bracketBreakdown, '');
       const fullMixTitle = `${cleanShort} (${cleanBreakdown})`;
-      const wrappedLines: string[] = doc.splitTextToSize(fullMixTitle, 90);
+      const wrappedLines: string[] = doc.splitTextToSize(fullMixTitle, colDescWrapWidth);
       wrappedLines.forEach((lineStr, lineIdx) => {
         if (lineIdx === 0) {
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(isHalfPage ? 7 : 8);
           doc.setTextColor(15, 23, 42);
-          doc.text(lineStr, colDesc, y);
+          doc.text(lineStr, colDesc, textY);
         } else {
-          y += isHalfPage ? 3.2 : 4.0;
+          textY += extraLineStep;
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(isHalfPage ? 6.4 : 7.3);
           doc.setTextColor(51, 65, 85);
-          doc.text(lineStr, colDesc, y);
+          doc.text(lineStr, colDesc, textY);
         }
       });
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(isHalfPage ? 7 : 8);
-      doc.setTextColor(15, 23, 42);
     } else if (row.isSameRateGroup) {
-      const cleanGroupTitle = sanitizePdfText(row.title, 'ITEMS');
-      const wrappedLines: string[] = doc.splitTextToSize(cleanGroupTitle, 90);
+      const cleanGroupDesc = sanitizePdfText(row.pdfDescription, 'ITEMS');
+      const wrappedLines: string[] = doc.splitTextToSize(cleanGroupDesc, colDescWrapWidth);
       wrappedLines.forEach((lineStr, lineIdx) => {
         if (lineIdx === 0) {
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(isHalfPage ? 7 : 8);
           doc.setTextColor(15, 23, 42);
         } else {
-          y += isHalfPage ? 3.2 : 4.0;
+          textY += extraLineStep;
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(isHalfPage ? 6.6 : 7.5);
           doc.setTextColor(30, 41, 59);
         }
-        doc.text(lineStr, colDesc, y);
+        doc.text(lineStr, colDesc, textY);
       });
+    } else {
+      const rawName = sanitizePdfText(row.pdfDescription, 'ITEM').toUpperCase();
+      const wrappedLines: string[] = doc.splitTextToSize(rawName, colDescWrapWidth);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(isHalfPage ? 7 : 8);
       doc.setTextColor(15, 23, 42);
-    } else {
-      const rawName = sanitizePdfText(row.title, 'ITEM').toUpperCase();
-      const wrappedLines: string[] = doc.splitTextToSize(rawName, 90);
       wrappedLines.forEach((lineStr, lineIdx) => {
         if (lineIdx > 0) {
-          y += isHalfPage ? 3.2 : 4.0;
+          textY += extraLineStep;
         }
-        doc.text(lineStr, colDesc, y);
+        doc.text(lineStr, colDesc, textY);
       });
     }
 
-    y += isHalfPage ? 4.2 : 5.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(isHalfPage ? 7 : 8);
+    doc.setTextColor(15, 23, 42);
+
+    y = textY + rowPadBottom;
+    doc.setDrawColor(203, 213, 225); // Slate 300 row border
+    doc.setLineWidth(0.2);
+    doc.line(tableLeftX, y, tableRightX, y);
   });
 
   if ((bill.cartSchemeFreeQty || 0) > 0) {
     const schemeFree = bill.cartSchemeFreeQty || 0;
     totalQtySummaryLadi += schemeFree;
+    let textY = y + rowPadTop;
     doc.setFont('helvetica', 'bold');
+    doc.setFontSize(isHalfPage ? 7 : 8);
     doc.setTextColor(194, 65, 12); // Orange 700
-    doc.text('*', colIndex, y);
+    doc.text(`${schemeFree}`, colLadiCenter, textY, { align: 'center' });
+
     const cleanSchemeProd = sanitizePdfText(bill.cartSchemeFreeProductName, '');
     const schemeDesc = cleanSchemeProd
-      ? `CART SCHEME FREE (${cleanSchemeProd.toUpperCase()})`
-      : 'CART SCHEME FREE LADI';
-    doc.text(schemeDesc, colDesc, y);
-    doc.text('Scheme Offer', colPack, y);
-    doc.text(`+${schemeFree} Ladi FREE`, colQty, y);
-    doc.text('FREE (Rs. 0)', colAmt, y, { align: 'right' });
+      ? `SCHEME (${cleanSchemeProd.toUpperCase()})`
+      : 'SCHEME';
+    const wrappedScheme: string[] = doc.splitTextToSize(schemeDesc, colDescWrapWidth);
+    doc.text('Scheme Offer', colPack, textY);
+    doc.text(`+${schemeFree} Ladi FREE`, colQty, textY);
+    doc.text('FREE (Rs. 0)', colAmt, textY, { align: 'right' });
+    wrappedScheme.forEach((lineStr, lineIdx) => {
+      if (lineIdx > 0) {
+        textY += extraLineStep;
+      }
+      doc.text(lineStr, colDesc, textY);
+    });
+
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    y += isHalfPage ? 4.2 : 5.5;
+    y = textY + rowPadBottom;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(tableLeftX, y, tableRightX, y);
   }
 
   if ((bill.cartSchemeFreePouchQty || 0) > 0) {
     const schemeFreePouch = bill.cartSchemeFreePouchQty || 0;
+    let textY = y + rowPadTop;
     doc.setFont('helvetica', 'bold');
+    doc.setFontSize(isHalfPage ? 7 : 8);
     doc.setTextColor(194, 65, 12); // Orange 700
-    doc.text('*', colIndex, y);
+    doc.text(`${schemeFreePouch}P`, colLadiCenter, textY, { align: 'center' });
+
     const cleanPouchProd = sanitizePdfText(
       bill.cartSchemeFreePouchProductName || bill.cartSchemeFreeProductName,
       ''
     );
     const pouchDesc = cleanPouchProd
-      ? `SCHEME FREE POUCH (${cleanPouchProd.toUpperCase()})`
-      : 'SCHEME FREE POUCH (Rs.10 NAMKEEN)';
-    doc.text(pouchDesc, colDesc, y);
-    doc.text('1 Ladi = 10 Pouch', colPack, y);
-    doc.text(`+${schemeFreePouch} Pouch FREE`, colQty, y);
-    doc.text('FREE (Rs. 0)', colAmt, y, { align: 'right' });
+      ? `SCHEME (${cleanPouchProd.toUpperCase()})`
+      : 'SCHEME';
+    const wrappedPouch: string[] = doc.splitTextToSize(pouchDesc, colDescWrapWidth);
+    doc.text('Scheme Offer', colPack, textY);
+    doc.text(`+${schemeFreePouch} Pouch FREE`, colQty, textY);
+    doc.text('FREE (Rs. 0)', colAmt, textY, { align: 'right' });
+    wrappedPouch.forEach((lineStr, lineIdx) => {
+      if (lineIdx > 0) {
+        textY += extraLineStep;
+      }
+      doc.text(lineStr, colDesc, textY);
+    });
+
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    y += isHalfPage ? 4.2 : 5.5;
+    y = textY + rowPadBottom;
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.2);
+    doc.line(tableLeftX, y, tableRightX, y);
   }
 
-  // Table bottom border
-  y += isHalfPage ? 0.5 : 1.5;
-  doc.setDrawColor(226, 232, 240);
-  doc.line(leftX, y, rightX, y);
-  y += isHalfPage ? 3.5 : 4.5;
+  const tableBottomY = y;
+
+  // Draw outer 4-sided table border & vertical column dividers
+  doc.setDrawColor(148, 163, 184); // Slate 400
+  doc.setLineWidth(0.3);
+  doc.rect(tableLeftX, tableTopY, tableRightX - tableLeftX, tableBottomY - tableTopY);
+  doc.setLineWidth(0.22);
+  doc.line(vLine1, tableTopY, vLine1, tableBottomY);
+  doc.line(vLine2, tableTopY, vLine2, tableBottomY);
+  doc.line(vLine3, tableTopY, vLine3, tableBottomY);
+  doc.line(vLine4, tableTopY, vLine4, tableBottomY);
+
+  y = tableBottomY + (isHalfPage ? 3.5 : 4.5);
 
   // 7. Summary & Totals + Custom UPI QR Block on Left
   const summaryStartY = y;
@@ -403,7 +490,7 @@ function renderInvoiceBlock(
   if (totalBoxes > 0) {
     qtyString = `${totalBoxes} Box | Total ${totalQtySummaryLadi} Ladi${schemeNote}`;
   }
-  doc.text(`Total Lines: ${displayRows.length}  |  Total Qty: ${qtyString}`, leftX, y);
+  doc.text(`Total Qty: ${qtyString}`, leftX, y);
 
   // Draw UPI QR Code Box on Left (below Total Items line)
   let qrBottomY = summaryStartY + (isHalfPage ? 4 : 5);

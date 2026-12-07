@@ -146,6 +146,12 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
                 <span className="font-semibold text-slate-700 dark:text-slate-300">{bill.customerPhone}</span>
               </div>
             )}
+            {bill.customerAddress && (
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Address:</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-300 text-right">{bill.customerAddress}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center">
               <span className="text-slate-500 dark:text-slate-400">Payment:</span>
               <span
@@ -255,10 +261,21 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
               {(bill.cartSchemeFreeQty || 0) > 0 && (
                 <div className="flex justify-between text-[11px] gap-2 pt-1 border-t border-dashed border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-400 font-extrabold">
                   <span className="truncate">
-                    🎁 {lang === 'hi' ? 'कार्ट स्कीम फ्री:' : 'Cart Scheme Free:'} +
-                    {bill.cartSchemeFreeQty} Ladi
+                    🎁 SCHEME: +{bill.cartSchemeFreeQty} Ladi FREE
                     {bill.cartSchemeFreeProductName
                       ? ` (${bill.cartSchemeFreeProductName})`
+                      : ''}
+                  </span>
+                  <span className="shrink-0">FREE (₹0)</span>
+                </div>
+              )}
+
+              {(bill.cartSchemeFreePouchQty || 0) > 0 && (
+                <div className="flex justify-between text-[11px] gap-2 pt-1 border-t border-dashed border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-400 font-extrabold">
+                  <span className="truncate">
+                    🎁 SCHEME: +{bill.cartSchemeFreePouchQty} Pouch FREE
+                    {bill.cartSchemeFreePouchProductName || bill.cartSchemeFreeProductName
+                      ? ` (${bill.cartSchemeFreePouchProductName || bill.cartSchemeFreeProductName})`
                       : ''}
                   </span>
                   <span className="shrink-0">FREE (₹0)</span>

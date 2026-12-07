@@ -5,6 +5,8 @@ export interface InvoiceDisplayRow {
   isMixBox: boolean;
   isSameRateGroup?: boolean;
   unitRate?: number;
+  col1LadiText: string; // Shown in Column 1 of PDF table instead of line number (e.g. "10", "3", "1", "20")
+  pdfDescription: string; // Shown in Column 2 of PDF table without duplicating Col 1 total prefix
   title: string; // e.g. "3 - 1-Aloo Bhujia, 2-Moong Dal" or "1 Box Namkeen Mix (...)"
   shortTitle: string;
   bracketBreakdown?: string;
@@ -142,6 +144,8 @@ export function buildInvoiceDisplayRows(
     rows.push({
       id: box.id,
       isMixBox: true,
+      col1LadiText: `${box.totalPackedLadi}`,
+      pdfDescription: fullTitle,
       title: fullTitle,
       shortTitle,
       bracketBreakdown: breakdown,
@@ -200,7 +204,8 @@ export function buildInvoiceDisplayRows(
     // 2a. If there are full cartons/boxes remaining, emit a Box row for those cartons
     if (remCartonQty > 0) {
       const boxFree = remPieceQty === 0 ? freeLadi : 0;
-      const boxPhysicalLadi = remCartonQty * item.packSize + boxFree;
+      const boxBilledLadi = remCartonQty * item.packSize;
+      const boxPhysicalLadi = boxBilledLadi + boxFree;
       const boxAmount = Math.round(remCartonQty * item.cartonPrice);
       let boxQtyText = `${remCartonQty} Box`;
       if (boxFree > 0) {
@@ -210,6 +215,8 @@ export function buildInvoiceDisplayRows(
       rows.push({
         id: `${item.productId}-box`,
         isMixBox: false,
+        col1LadiText: `${boxBilledLadi}`,
+        pdfDescription: item.productName,
         title: item.productName,
         shortTitle: item.productName,
         packSizeText: `1 Box = ${item.packSize} Ladi`,
@@ -242,8 +249,7 @@ export function buildInvoiceDisplayRows(
     }
   });
 
-  // 2c. Emit loose Ladi rows: if 2+ items share the same Ladi rate, combine them on 1 line as:
-  // "3 - 1-Aloo Bhujia, 2-Moong Dal"
+  // 2c. Emit loose Ladi rows: if 2+ items share the same Ladi rate, combine them on 1 line
   rateInsertionOrder.forEach((rateKey) => {
     const group = looseByRateMap.get(rateKey) || [];
     if (group.length === 0) return;
@@ -262,6 +268,8 @@ export function buildInvoiceDisplayRows(
         id: single.productId,
         isMixBox: false,
         unitRate,
+        col1LadiText: `${single.pieceQty}`,
+        pdfDescription: single.productName,
         title: single.productName,
         shortTitle: single.productName,
         packSizeText: `Rs. ${rateLabel}/Ladi`,
@@ -274,7 +282,7 @@ export function buildInvoiceDisplayRows(
       });
     } else {
       // 2 or more items have the exact same per-Ladi rate -> merge into a single line!
-      // Format requested by user: "3 - 1-Aloo Bhijiya, 2-moong dal"
+      // Col 1 holds totalGroupLadi (e.g. "10" or "3"), Col 2 holds "1-Aloo Bhujia, 2-Moong Dal"
       const totalGroupLadi = group.reduce((acc, g) => acc + g.pieceQty, 0);
       const totalGroupFree = group.reduce((acc, g) => acc + g.freeLadi, 0);
       const totalGroupAmount = Math.round(group.reduce((acc, g) => acc + g.amount, 0));
@@ -293,6 +301,8 @@ export function buildInvoiceDisplayRows(
         isMixBox: false,
         isSameRateGroup: true,
         unitRate,
+        col1LadiText: `${totalGroupLadi}`,
+        pdfDescription: itemsBreakdown,
         title: combinedTitle,
         shortTitle: combinedTitle,
         bracketBreakdown: itemsBreakdown,

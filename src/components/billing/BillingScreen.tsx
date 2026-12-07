@@ -30,7 +30,11 @@ import {
   dateInputToIso,
 } from '../../utils/dateUtils';
 import { getStoredBillingPresets, saveStoredBillingPresets } from '../../utils/storage';
-import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import {
+  buildCustomerDirectory,
+  matchesSpaceInsensitive,
+  normalizeForSpaceInsensitiveSearch,
+} from '../../utils/searchUtils';
 import { getProductImages } from '../../utils/imageUtils';
 import { CustomerNameAutocomplete } from '../common/CustomerNameAutocomplete';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
@@ -1930,12 +1934,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         .filter(Boolean)
         .join(' • ');
 
+      const normPadCust = normalizeForSpaceInsensitiveSearch(customerName.trim());
+      const savedPadCust =
+        normPadCust && normPadCust !== 'cashcustomer' && normPadCust !== 'cash'
+          ? buildCustomerDirectory(bills).find(
+              (c) => normalizeForSpaceInsensitiveSearch(c.name) === normPadCust
+            )
+          : undefined;
+      const finalPadPhone = customerPhone.trim() || savedPadCust?.phone?.trim() || '';
+      const finalPadAddress = customerAddress.trim() || savedPadCust?.address?.trim() || undefined;
+
       const newPadBill: Bill = {
         id: billId,
         billNumber: currentBillNumber,
         customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        customerAddress: customerAddress.trim() || undefined,
+        customerPhone: finalPadPhone,
+        customerAddress: finalPadAddress,
         items: finalItems,
         mixBoxes: mixBoxes.length > 0 ? mixBoxes : undefined,
         subtotal: cart.length > 0 ? subtotal : baseTotalBeforeSmartWaiver,
@@ -2072,12 +2086,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     const settledCollectMethod: 'cash' | 'upi' =
       paymentMethod === 'upi' ? 'upi' : 'cash';
 
+    const normSaleCust = normalizeForSpaceInsensitiveSearch(finalCustomerName);
+    const savedSaleCust =
+      normSaleCust && normSaleCust !== 'cashcustomer' && normSaleCust !== 'cash'
+        ? buildCustomerDirectory(bills).find(
+            (c) => normalizeForSpaceInsensitiveSearch(c.name) === normSaleCust
+          )
+        : undefined;
+    const finalSalePhone = customerPhone.trim() || savedSaleCust?.phone?.trim() || '';
+    const finalSaleAddress = customerAddress.trim() || savedSaleCust?.address?.trim() || undefined;
+
     const newBill: Bill = {
       id: newBillId,
       billNumber: currentBillNumber,
       customerName: finalCustomerName,
-      customerPhone: customerPhone.trim(),
-      customerAddress: customerAddress.trim() || undefined,
+      customerPhone: finalSalePhone,
+      customerAddress: finalSaleAddress,
       items: [...cart],
       mixBoxes: mixBoxes.length > 0 ? mixBoxes : undefined,
       subtotal,

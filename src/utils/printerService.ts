@@ -17,6 +17,7 @@ export function formatThermalReceiptText(bill: Bill, settings: ShopSettings): st
   receipt += `Bill: ${bill.billNumber}\n`;
   receipt += `Date: ${new Date(bill.createdAt).toLocaleDateString()} ${new Date(bill.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}\n`;
   receipt += `Cust: ${bill.customerName || 'Cash'}\n`;
+  if (bill.customerAddress) receipt += `Addr: ${bill.customerAddress}\n`;
   if (bill.customerPhone) receipt += `Tel:  ${bill.customerPhone}\n`;
   receipt += `${line}\n`;
   receipt += `ITEM              QTY     AMOUNT\n`;
@@ -51,7 +52,7 @@ export function formatThermalReceiptText(bill: Bill, settings: ShopSettings): st
     const freeProd = bill.cartSchemeFreeProductName
       ? ` (${bill.cartSchemeFreeProductName.substring(0, 14)})`
       : '';
-    receipt += `SCHEME FREE:      +${bill.cartSchemeFreeQty} Ladi FREE${freeProd}\n`;
+    receipt += `SCHEME:           +${bill.cartSchemeFreeQty} Ladi FREE${freeProd}\n`;
   }
   if ((bill.cartSchemeFreePouchQty || 0) > 0) {
     const freePouchProd = (
@@ -59,7 +60,7 @@ export function formatThermalReceiptText(bill: Bill, settings: ShopSettings): st
       bill.cartSchemeFreeProductName ||
       ''
     ).substring(0, 14);
-    receipt += `SCHEME POUCH:     +${bill.cartSchemeFreePouchQty} Pouch FREE${
+    receipt += `SCHEME:           +${bill.cartSchemeFreePouchQty} Pouch FREE${
       freePouchProd ? ` (${freePouchProd})` : ''
     }\n`;
   }
@@ -172,6 +173,7 @@ export function formatWhatsAppBillMessage(bill: Bill, settings: ShopSettings): s
   msg += `*Invoice No:* ${bill.billNumber}\n`;
   msg += `*Date:* ${new Date(bill.createdAt).toLocaleDateString()} ${new Date(bill.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}\n`;
   msg += `*Customer:* ${bill.customerName || 'Cash'}\n`;
+  if (bill.customerAddress) msg += `*Address:* ${bill.customerAddress}\n`;
   if (bill.customerPhone) msg += `*Phone:* ${bill.customerPhone}\n`;
   msg += `--------------------------------\n`;
   msg += `*ITEMS (सामान):*\n`;
@@ -184,13 +186,13 @@ export function formatWhatsAppBillMessage(bill: Bill, settings: ShopSettings): s
   });
 
   if ((bill.cartSchemeFreeQty || 0) > 0) {
-    msg += `🎁 *Cart Scheme Free:* *+${bill.cartSchemeFreeQty} Ladi FREE*${
+    msg += `🎁 *SCHEME:* *+${bill.cartSchemeFreeQty} Ladi FREE*${
       bill.cartSchemeFreeProductName ? ` (${bill.cartSchemeFreeProductName})` : ''
     } — ₹0\n`;
   }
   if ((bill.cartSchemeFreePouchQty || 0) > 0) {
     const pouchName = bill.cartSchemeFreePouchProductName || bill.cartSchemeFreeProductName;
-    msg += `🎁 *Scheme Free Pouch (₹10 Namkeen):* *+${bill.cartSchemeFreePouchQty} Pouch FREE*${
+    msg += `🎁 *SCHEME:* *+${bill.cartSchemeFreePouchQty} Pouch FREE*${
       pouchName ? ` (${pouchName})` : ''
     } — ₹0\n`;
   }
