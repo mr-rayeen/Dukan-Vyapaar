@@ -103,6 +103,7 @@ export interface MixBoxGroup {
   targetLadiPerBox: number; // e.g. 20 Ladi or 12 Ladi
   totalPackedLadi: number; // Total ladi packed in this box group (e.g. 20)
   freeLadiQty: number; // Scheme free ladi on this mix box (e.g. +1 Free Ladi)
+  freePouchQty?: number; // Scheme free ₹10 namkeen pouches on this mix box (1 Ladi = 10 Pouches)
   freeProductId?: string; // Product ID from which free ladi stock is deducted
   freeProductName?: string; // Name of free product
   calculatedAmount: number; // Auto sum of (pieceQty * originalPiecePrice)
@@ -115,6 +116,7 @@ export interface Bill {
   billNumber: string; // e.g. INV-2026-1001 or PAD-101
   customerName: string;
   customerPhone: string;
+  customerAddress?: string;
   items: BillItem[];
   mixBoxes?: MixBoxGroup[]; // Packed custom Mix Boxes (e.g. 1 Box Namkeen Mix (ItemA 5, ItemB 5...))
   subtotal: number;
@@ -123,6 +125,9 @@ export interface Bill {
   cartSchemeFreeQty?: number; // Whole-cart scheme free ladi count (e.g. 20 ladi par 1 ladi free across entire cart)
   cartSchemeFreeProductId?: string; // Optional specific product ID given as free ladi for stock deduction
   cartSchemeFreeProductName?: string; // Name of free product or scheme note
+  cartSchemeFreePouchQty?: number; // Whole-cart scheme free ₹10 namkeen pouch count (1 Ladi = 10 Pouches)
+  cartSchemeFreePouchProductId?: string; // Product ID used to resolve buy price for free pouches
+  cartSchemeFreePouchProductName?: string; // Name of product for free pouches
   paidAmount?: number; // Total amount paid towards this bill so far
   payments?: PaymentRecord[]; // Parted payment history for this specific bill
   paymentMethod: PaymentMethod;
@@ -231,3 +236,48 @@ export interface PaymentTransferRecord {
   notes?: string;
   createdAt: string;
 }
+
+export type ActivityCategory =
+  | 'billing'
+  | 'edit'
+  | 'payment'
+  | 'inventory'
+  | 'purchase'
+  | 'expense'
+  | 'customer'
+  | 'settings';
+
+export interface ActivityHistoryRecord {
+  id: string;
+  category: ActivityCategory;
+  actionType:
+    | 'bill_created'
+    | 'bill_edited'
+    | 'bill_deleted'
+    | 'payment_collected'
+    | 'payment_transferred'
+    | 'product_added'
+    | 'product_edited'
+    | 'product_deleted'
+    | 'stock_added'
+    | 'stock_merged'
+    | 'stock_audited'
+    | 'purchase_added'
+    | 'purchase_deleted'
+    | 'expense_added'
+    | 'expense_deleted'
+    | 'customer_updated'
+    | 'settings_updated';
+  title: string;
+  titleHi?: string;
+  description: string;
+  descriptionHi?: string;
+  amount?: number;
+  paymentMethod?: string;
+  referenceId?: string;
+  referenceNumber?: string;
+  customerName?: string;
+  details?: string[];
+  timestamp: string;
+}
+

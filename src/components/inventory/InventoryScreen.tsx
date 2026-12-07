@@ -929,7 +929,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                     }`}
                   >
                     <div className="min-w-0 flex-1">
-                      <span className="text-xs font-black text-rose-900 dark:text-rose-200 block truncate">
+                      <span className="text-xs font-black text-rose-900 dark:text-rose-200 block break-words">
                         Delete {product.name}?
                       </span>
                       <span className="text-[10px] text-rose-700 dark:text-rose-400">
@@ -1031,7 +1031,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                         ) : (
                           <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-br from-slate-800 to-slate-900 text-white">
                             <Package className="w-8 h-8 text-emerald-400 mb-1.5" />
-                            <span className="text-xs font-black line-clamp-2">
+                            <span className="text-xs font-black leading-snug break-words">
                               {product.name}
                             </span>
                           </div>
@@ -1112,13 +1112,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
 
                         {/* Product Name & Optional Hindi Name */}
                         <h4
-                          className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2 leading-snug"
+                          className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug break-words"
                           title={product.name}
                         >
                           {product.name}
                         </h4>
                         {product.hindiName && (
-                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block leading-snug break-words">
                             {product.hindiName}
                           </span>
                         )}
@@ -1315,8 +1315,8 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   {/* Right Side: 4 Structured Rows */}
                   <div className="min-w-0 flex-1 flex flex-col justify-between gap-1.5">
                     {/* Row 1: Product Name + Category / Low Stock Badge */}
-                    <div className="flex items-center justify-between gap-1.5">
-                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug break-words">
                         {product.name}
                       </h4>
                       <div className="flex items-center gap-1 shrink-0">

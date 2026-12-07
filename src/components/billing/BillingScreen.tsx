@@ -14,6 +14,11 @@ import {
 } from '../../types';
 import { calculateItemTotal, decomposePieces, formatStock } from '../../utils/stockLogic';
 import {
+  formatPerLadiAmount,
+  POUCHES_PER_LADI,
+  resolveProductBuyPricePerLadi,
+} from '../../utils/analyticsLogic';
+import {
   calculateSubtotalWithMixBoxes,
   getPackedLadiByProductMap,
   sanitizeMixBoxesForCart,
@@ -68,6 +73,7 @@ import {
   Camera,
   Upload,
   Loader2,
+  MapPin,
 } from 'lucide-react';
 
 interface BillingScreenProps {
@@ -90,8 +96,11 @@ interface ActiveCartDraft {
   smartSettleWaiver?: number;
   cartSchemeFreeQty?: number;
   cartSchemeFreeProductId?: string;
+  cartSchemeFreePouchQty?: number;
+  cartSchemeFreePouchProductId?: string;
   customerName?: string;
   customerPhone?: string;
+  customerAddress?: string;
   paymentMethod?: PaymentMethod;
   discount?: number;
   customPadBillNo?: string;
@@ -135,7 +144,10 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     Array.isArray(initialCartDraft.cart) ? initialCartDraft.cart : []
   );
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
+  const [isCartSearchOpen, setIsCartSearchOpen] = useState<boolean>(false);
+  const [cartSearchQuery, setCartSearchQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const cartSearchInputRef = useRef<HTMLInputElement>(null);
 
   // Track recently added product IDs so recently added items automatically float to the very top of the billing list
   const [recentlyAddedIds, setRecentlyAddedIds] = useState<string[]>(() =>
@@ -145,7 +157,16 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   // Track which cart items have custom rate editor expanded (hidden by default!)
   const [customRateOpenMap, setCustomRateOpenMap] = useState<Record<string, boolean>>({});
 
-  // Multi-Select Bulk Price Change inside Cart Drawer (Always-on checkboxes + Floating 'Bulk Price Edit' button + Modal)
+  // Track which cart items have the Box stepper expanded (Ladi-first by default!)
+  const [boxStepperOpenMap, setBoxStepperOpenMap] = useState<Record<string, boolean>>({});
+
+  // Tap-and-Hold (Long Press) timer & touch position refs for smooth full-card selection in Cart
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef<boolean>(false);
+  const longPressStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const [pressingProductId, setPressingProductId] = useState<string | null>(null);
+
+  // Multi-Select Bulk Price Change inside Cart Drawer (Tap & Hold to select + Floating 'Bulk Price Edit' button + Modal)
   const [isBulkPriceModalOpen, setIsBulkPriceModalOpen] = useState<boolean>(false);
   const [selectedBulkProductIds, setSelectedBulkProductIds] = useState<string[]>(() =>
     Array.isArray(initialCartDraft.selectedBulkProductIds)
@@ -180,7 +201,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   const listCameraInputRef = useRef<HTMLInputElement>(null);
   const listUploadInputRef = useRef<HTMLInputElement>(null);
 
-  // Whole-Cart Scheme state (e.g. 20 ladi par 1 ladi free across entire cart!)
+  // Whole-Cart Scheme state (Free Ladi AND Free ₹10 Namkeen Pouches where 1 Ladi = 10 Pouches!)
   const [isCartSchemeOpen, setIsCartSchemeOpen] = useState<boolean>(false);
   const [cartSchemeFreeQty, setCartSchemeFreeQty] = useState<number>(() =>
     typeof initialCartDraft.cartSchemeFreeQty === 'number' ? initialCartDraft.cartSchemeFreeQty : 0
@@ -188,6 +209,16 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   const [cartSchemeFreeProductId, setCartSchemeFreeProductId] = useState<string>(() =>
     typeof initialCartDraft.cartSchemeFreeProductId === 'string'
       ? initialCartDraft.cartSchemeFreeProductId
+      : ''
+  );
+  const [cartSchemeFreePouchQty, setCartSchemeFreePouchQty] = useState<number>(() =>
+    typeof initialCartDraft.cartSchemeFreePouchQty === 'number'
+      ? initialCartDraft.cartSchemeFreePouchQty
+      : 0
+  );
+  const [cartSchemeFreePouchProductId, setCartSchemeFreePouchProductId] = useState<string>(() =>
+    typeof initialCartDraft.cartSchemeFreePouchProductId === 'string'
+      ? initialCartDraft.cartSchemeFreePouchProductId
       : ''
   );
 
@@ -204,6 +235,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   const [mixBoxCustomRateInput, setMixBoxCustomRateInput] = useState<string>('');
   const [isMixBoxRateManuallyEdited, setIsMixBoxRateManuallyEdited] = useState<boolean>(false);
   const [mixBoxFreeQtyInput, setMixBoxFreeQtyInput] = useState<number>(0);
+  const [mixBoxFreePouchQtyInput, setMixBoxFreePouchQtyInput] = useState<number>(0);
   const [mixBoxFreeProductIdInput, setMixBoxFreeProductIdInput] = useState<string>('');
 
   // Keep mixBoxes automatically sanitized whenever cart quantities change
@@ -235,6 +267,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   // Customer & Payment state
   const [customerName, setCustomerName] = useState(() => initialCartDraft.customerName || '');
   const [customerPhone, setCustomerPhone] = useState(() => initialCartDraft.customerPhone || '');
+  const [customerAddress, setCustomerAddress] = useState(
+    () => initialCartDraft.customerAddress || ''
+  );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
     initialCartDraft.paymentMethod || 'cash'
   );
@@ -279,8 +314,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         smartSettleWaiver,
         cartSchemeFreeQty,
         cartSchemeFreeProductId,
+        cartSchemeFreePouchQty,
+        cartSchemeFreePouchProductId,
         customerName,
         customerPhone,
+        customerAddress,
         paymentMethod,
         discount,
         customPadBillNo,
@@ -303,8 +341,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     smartSettleWaiver,
     cartSchemeFreeQty,
     cartSchemeFreeProductId,
+    cartSchemeFreePouchQty,
+    cartSchemeFreePouchProductId,
     customerName,
     customerPhone,
+    customerAddress,
     paymentMethod,
     discount,
     customPadBillNo,
@@ -592,15 +633,28 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     const nextCart = cart.filter((item) => item.productId !== productId);
     setCart(nextCart);
     setSelectedBulkProductIds((prev) => prev.filter((id) => id !== productId));
+    setBoxStepperOpenMap((prev) => {
+      if (!prev[productId]) return prev;
+      const copy = { ...prev };
+      delete copy[productId];
+      return copy;
+    });
     if (nextCart.length === 0) {
       setCartSchemeFreeQty(0);
+      setCartSchemeFreePouchQty(0);
       setIsCartSchemeOpen(false);
       setIsBulkPriceModalOpen(false);
       setSelectedBulkProductIds([]);
       setIsSmartSettleEnabled(false);
       setSmartSettleWaiver(0);
-    } else if (cartSchemeFreeProductId === productId) {
-      setCartSchemeFreeProductId(nextCart[0].productId);
+      setBoxStepperOpenMap({});
+    } else {
+      if (cartSchemeFreeProductId === productId) {
+        setCartSchemeFreeProductId(nextCart[0].productId);
+      }
+      if (cartSchemeFreePouchProductId === productId) {
+        setCartSchemeFreePouchProductId(nextCart[0].productId);
+      }
     }
     if (removed) {
       showToast({
@@ -618,11 +672,58 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     return prod?.category?.trim() || (lang === 'hi' ? 'अन्य (General)' : 'General');
   };
 
-  // Multi-Select Bulk Price Helpers inside Cart
+  // Multi-Select Bulk Price Helpers inside Cart (Triggered by Tap & Hold)
   const handleToggleBulkSelectProduct = (productId: string) => {
     setSelectedBulkProductIds((prev) =>
       prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId]
     );
+  };
+
+  const startItemLongPress = (productId: string, e: React.PointerEvent<HTMLElement>) => {
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl && (targetEl.tagName === 'INPUT' || targetEl.tagName === 'SELECT')) {
+      return;
+    }
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    longPressTriggeredRef.current = false;
+    longPressStartPosRef.current = { x: e.clientX, y: e.clientY };
+    setPressingProductId(productId);
+
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      longPressTimerRef.current = null;
+      setPressingProductId(null);
+      try {
+        if (typeof navigator !== 'undefined' && navigator.vibrate) {
+          navigator.vibrate(35);
+        }
+      } catch {
+        // ignore
+      }
+      handleToggleBulkSelectProduct(productId);
+    }, 280);
+  };
+
+  const handleItemPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (!longPressStartPosRef.current || !longPressTimerRef.current) return;
+    const dist = Math.hypot(
+      e.clientX - longPressStartPosRef.current.x,
+      e.clientY - longPressStartPosRef.current.y
+    );
+    if (dist > 14) {
+      cancelItemLongPress();
+    }
+  };
+
+  const cancelItemLongPress = () => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartPosRef.current = null;
+    setPressingProductId(null);
   };
 
   const handleSelectAllBulkProducts = () => {
@@ -1170,10 +1271,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     [mixBoxes]
   );
 
+  // Total Free Pouches from Mix Boxes
+  const totalMixBoxFreePouch = useMemo(
+    () => mixBoxes.reduce((acc, b) => acc + (b.freePouchQty || 0), 0),
+    [mixBoxes]
+  );
+
   // Total Combined Free Ladi (Whole-Cart Scheme + Mix Box Schemes)
   const totalCombinedFreeLadi = useMemo(
     () => (cartSchemeFreeQty || 0) + totalMixBoxFreeLadi,
     [cartSchemeFreeQty, totalMixBoxFreeLadi]
+  );
+
+  // Total Combined Free Pouches (Whole-Cart Scheme + Mix Box Schemes)
+  const totalCombinedFreePouch = useMemo(
+    () => (cartSchemeFreePouchQty || 0) + totalMixBoxFreePouch,
+    [cartSchemeFreePouchQty, totalMixBoxFreePouch]
   );
 
   // Total Ladi including Whole-Cart Scheme Free Ladi & Mix Box Free Ladi
@@ -1317,8 +1430,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       setMixBoxAllocations(alloc);
       setMixBoxCustomRateInput(String(box.customBoxAmount));
       const defaultSum = computeAllocationsDefaultSum(alloc);
-      setIsMixBoxRateManuallyEdited(box.customBoxAmount !== defaultSum);
+      setMixBoxRateManuallyEditedHelper(box.customBoxAmount !== defaultSum);
       setMixBoxFreeQtyInput(box.freeLadiQty || 0);
+      setMixBoxFreePouchQtyInput(box.freePouchQty || 0);
       setMixBoxFreeProductIdInput(
         box.freeProductId || box.items[0]?.productId || cart[0]?.productId || ''
       );
@@ -1370,12 +1484,17 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setMixBoxCustomRateInput(String(defaultSum));
     setIsMixBoxRateManuallyEdited(false);
     setMixBoxFreeQtyInput(0);
+    setMixBoxFreePouchQtyInput(0);
     const firstPackedId =
       Object.keys(initialAlloc).find((id) => initialAlloc[id] > 0) ||
       cart[0]?.productId ||
       '';
     setMixBoxFreeProductIdInput(firstPackedId);
     setIsMixBoxModalOpen(true);
+  };
+
+  const setMixBoxRateManuallyEditedHelper = (val: boolean) => {
+    setIsMixBoxRateManuallyEdited(val);
   };
 
   // Switch category inside Mix Box Modal
@@ -1496,6 +1615,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     const chosenFreeProd = products.find(
       (p) => p.id === (mixBoxFreeProductIdInput || packedComponents[0].productId)
     );
+    const hasBoxSchemeFree = mixBoxFreeQtyInput > 0 || mixBoxFreePouchQtyInput > 0;
 
     const newBoxGroup: MixBoxGroup = {
       id: editingMixBoxId || generateUniqueId('mixbox'),
@@ -1505,10 +1625,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       targetLadiPerBox: parseInt(mixBoxTargetSizeInput) || totalPackedLadi,
       totalPackedLadi,
       freeLadiQty: mixBoxFreeQtyInput > 0 ? mixBoxFreeQtyInput : 0,
+      freePouchQty: mixBoxFreePouchQtyInput > 0 ? mixBoxFreePouchQtyInput : undefined,
       freeProductId:
-        mixBoxFreeQtyInput > 0 && chosenFreeProd ? chosenFreeProd.id : undefined,
+        hasBoxSchemeFree && chosenFreeProd ? chosenFreeProd.id : undefined,
       freeProductName:
-        mixBoxFreeQtyInput > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
+        hasBoxSchemeFree && chosenFreeProd ? chosenFreeProd.name : undefined,
       calculatedAmount: defaultSum,
       customBoxAmount: finalBoxAmount,
       items: packedComponents,
@@ -1534,6 +1655,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         lang === 'hi'
           ? `इनवॉइस में 1 Box ${cleanBoxName} (₹${finalBoxAmount}${
               mixBoxFreeQtyInput > 0 ? ` • +${mixBoxFreeQtyInput} लड़ी फ्री` : ''
+            }${
+              mixBoxFreePouchQtyInput > 0 ? ` • +${mixBoxFreePouchQtyInput} पाउच फ्री` : ''
             }) दिखेगा और बाकी बची लड़ी अलग बिल होंगी।`
           : `Invoice will show 1 Box ${cleanBoxName} at ₹${finalBoxAmount} and bill remaining loose ladi separately.`,
     });
@@ -1668,7 +1791,16 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
 
   // Submit and Save Bill (Works for both Normal Bills & Old Pad Udhar Bills)
   const handleSubmitBill = () => {
-    const chosenFreeProd = products.find((p) => p.id === cartSchemeFreeProductId);
+    const chosenFreeProd = products.find(
+      (p) => p.id === (cartSchemeFreeProductId || cart[0]?.productId)
+    );
+    const chosenFreePouchProd = products.find(
+      (p) =>
+        p.id ===
+        (cartSchemeFreePouchProductId ||
+          cartSchemeFreeProductId ||
+          cart[0]?.productId)
+    );
 
     // Special flow if Old Pad Udhar Mode is active
     if (isOldPadBill) {
@@ -1803,6 +1935,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         billNumber: currentBillNumber,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
+        customerAddress: customerAddress.trim() || undefined,
         items: finalItems,
         mixBoxes: mixBoxes.length > 0 ? mixBoxes : undefined,
         subtotal: cart.length > 0 ? subtotal : baseTotalBeforeSmartWaiver,
@@ -1813,6 +1946,16 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
           cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.id : undefined,
         cartSchemeFreeProductName:
           cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
+        cartSchemeFreePouchQty:
+          cartSchemeFreePouchQty > 0 ? cartSchemeFreePouchQty : undefined,
+        cartSchemeFreePouchProductId:
+          cartSchemeFreePouchQty > 0 && chosenFreePouchProd
+            ? chosenFreePouchProd.id
+            : undefined,
+        cartSchemeFreePouchProductName:
+          cartSchemeFreePouchQty > 0 && chosenFreePouchProd
+            ? chosenFreePouchProd.name
+            : undefined,
         paidAmount: finalPadPaidAmt,
         payments: initialPayments,
         paymentMethod: 'udhar',
@@ -1839,12 +1982,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       setCart([]);
       setMixBoxes([]);
       setCustomRateOpenMap({});
+      setBoxStepperOpenMap({});
       setSelectedBulkProductIds([]);
       setIsBulkPriceModalOpen(false);
       setCartSchemeFreeQty(0);
+      setCartSchemeFreePouchQty(0);
       setIsCartSchemeOpen(false);
       setCustomerName('');
       setCustomerPhone('');
+      setCustomerAddress('');
       setDiscount(0);
       setIsSmartSettleEnabled(false);
       setSmartSettleWaiver(0);
@@ -1931,6 +2077,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       billNumber: currentBillNumber,
       customerName: finalCustomerName,
       customerPhone: customerPhone.trim(),
+      customerAddress: customerAddress.trim() || undefined,
       items: [...cart],
       mixBoxes: mixBoxes.length > 0 ? mixBoxes : undefined,
       subtotal,
@@ -1941,6 +2088,16 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.id : undefined,
       cartSchemeFreeProductName:
         cartSchemeFreeQty > 0 && chosenFreeProd ? chosenFreeProd.name : undefined,
+      cartSchemeFreePouchQty:
+        cartSchemeFreePouchQty > 0 ? cartSchemeFreePouchQty : undefined,
+      cartSchemeFreePouchProductId:
+        cartSchemeFreePouchQty > 0 && chosenFreePouchProd
+          ? chosenFreePouchProd.id
+          : undefined,
+      cartSchemeFreePouchProductName:
+        cartSchemeFreePouchQty > 0 && chosenFreePouchProd
+          ? chosenFreePouchProd.name
+          : undefined,
       paymentMethod,
       isUdharPaid: isBillFullyPaid,
       paidAmount: isBillFullyPaid ? grandTotal : 0,
@@ -1982,12 +2139,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setCart([]);
     setMixBoxes([]);
     setCustomRateOpenMap({});
+    setBoxStepperOpenMap({});
     setSelectedBulkProductIds([]);
     setIsBulkPriceModalOpen(false);
     setCartSchemeFreeQty(0);
+    setCartSchemeFreePouchQty(0);
     setIsCartSchemeOpen(false);
     setCustomerName('');
     setCustomerPhone('');
+    setCustomerAddress('');
     setDiscount(0);
     setPadBillDate(getTodayDateInput());
     setIsSmartSettleEnabled(false);
@@ -2564,8 +2724,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
               </div>
             </div>
 
-            {/* Customer Name & Phone */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {/* Customer Name, Phone & Address */}
+            <div className="space-y-2">
               <CustomerNameAutocomplete
                 value={customerName}
                 onChange={(val) => {
@@ -2574,8 +2734,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 }}
                 onSelectCustomer={(cust) => {
                   setCustomerName(cust.name);
-                  if (cust.phone && !customerPhone.trim()) {
+                  if (cust.phone) {
                     setCustomerPhone(cust.phone);
+                  }
+                  if (cust.address) {
+                    setCustomerAddress(cust.address);
                   }
                   setErrorMessage(null);
                 }}
@@ -2584,18 +2747,30 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 }
                 lang={lang}
                 bills={bills}
-                iconClassName="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"
+                iconClassName="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 inputClassName="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl pl-8 pr-6 py-2 text-xs font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
               />
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="tel"
-                  placeholder={lang === 'hi' ? 'मोबाइल नंबर (Optional)' : 'Phone Number (Optional)'}
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-2.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="relative">
+                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="tel"
+                    placeholder={lang === 'hi' ? 'मोबाइल नंबर (Contact)' : 'Contact Number'}
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-2.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+                  />
+                </div>
+                <div className="relative">
+                  <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder={lang === 'hi' ? 'ग्राहक का पता (Address)' : 'Customer Address'}
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-2.5 py-2 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-600"
+                  />
+                </div>
               </div>
             </div>
 
@@ -3566,85 +3741,249 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                   className="fixed inset-0 z-50 w-full h-full bg-white dark:bg-slate-900 overflow-hidden flex flex-col"
                 >
                   <div className="w-full max-w-3xl mx-auto h-full flex flex-col overflow-hidden bg-white dark:bg-slate-900">
-                    {/* Full-Page Cart Header (Clean & Minimal) */}
-                    <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 bg-white dark:bg-slate-900">
-                      <div className="flex items-center gap-2.5">
+                    {/* Full-Page Cart Header (Clean Single-Line Arrangement, Never Wraps) */}
+                    <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-white dark:bg-slate-900">
+                      <div className="flex items-center gap-2 min-w-0">
                         <button
                           type="button"
                           onClick={() => setIsCartOpen(false)}
-                          className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-center active:scale-95"
+                          className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-center shrink-0 active:scale-95"
                           title={lang === 'hi' ? 'वापस बिलिंग लिस्ट पर जाएं' : 'Back to Billing List'}
                         >
-                          <ChevronLeft className="w-5 h-5" />
+                          <ChevronLeft className="w-4 h-4" />
                         </button>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-black text-base text-slate-900 dark:text-white">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white whitespace-nowrap shrink-0">
                             {lang === 'hi' ? 'बिल कार्ट' : 'Bill Cart'}
                           </h3>
                           {cart.length > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-extrabold">
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-black whitespace-nowrap shrink-0">
                               {cart.length} {lang === 'hi' ? 'आइटम' : 'Items'}
                             </span>
                           )}
                         </div>
                       </div>
 
-                      {cart.length > 0 && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={handleSaveCurrentCartAsPreset}
-                            className="px-2.5 py-1.5 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 hover:bg-violet-100 text-[11px] font-extrabold transition flex items-center gap-1"
-                            title={
-                              lang === 'hi'
-                                ? 'इस कार्ट को प्रीसेट के रूप में सेव करें'
-                                : 'Save current cart as a 1-click preset'
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {/* Compact Search Icon in Cart Header (Takes minimal space, opens inline quick add bar) */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !isCartSearchOpen;
+                            setIsCartSearchOpen(next);
+                            if (next) {
+                              window.setTimeout(() => cartSearchInputRef.current?.focus(), 60);
+                            } else {
+                              setCartSearchQuery('');
                             }
-                          >
-                            <Layers className="w-3.5 h-3.5" />
-                            <span>{lang === 'hi' ? 'प्रीसेट' : 'Preset'}</span>
-                          </button>
+                          }}
+                          className={`w-8 h-8 rounded-xl border transition flex items-center justify-center shrink-0 active:scale-95 ${
+                            isCartSearchOpen
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-slate-700'
+                          }`}
+                          title={
+                            lang === 'hi'
+                              ? 'कार्ट में नया आइटम खोजें व जोड़ें'
+                              : 'Search & add item to cart'
+                          }
+                          aria-label="Search item to add to cart"
+                        >
+                          <Search className="w-4 h-4" />
+                        </button>
+
+                        {cart.length > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={handleSaveCurrentCartAsPreset}
+                              className="px-2 py-1.5 rounded-lg bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-800 hover:bg-violet-100 text-[11px] font-extrabold transition flex items-center gap-1 whitespace-nowrap shrink-0"
+                              title={
+                                lang === 'hi'
+                                  ? 'इस कार्ट को प्रीसेट के रूप में सेव करें'
+                                  : 'Save current cart as a 1-click preset'
+                              }
+                            >
+                              <Layers className="w-3.5 h-3.5 shrink-0" />
+                              <span>{lang === 'hi' ? 'प्रीसेट' : 'Preset'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCart([]);
+                                setMixBoxes([]);
+                                setCustomRateOpenMap({});
+                                setBoxStepperOpenMap({});
+                                setSelectedBulkProductIds([]);
+                                setIsBulkPriceModalOpen(false);
+                                setIsSmartSettleEnabled(false);
+                                setSmartSettleWaiver(0);
+                                setCartSchemeFreeQty(0);
+                                setCartSchemeFreePouchQty(0);
+                                setIsCartSchemeOpen(false);
+                                try {
+                                  localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
+                                } catch {
+                                  // ignore
+                                }
+                              }}
+                              className="px-2 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-[11px] font-extrabold transition whitespace-nowrap shrink-0"
+                            >
+                              {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Compact Inline Product Search Drawer inside Cart (Only visible when search icon is tapped) */}
+                    {isCartSearchOpen && (
+                      <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 shrink-0 space-y-2 animate-in fade-in">
+                        <div className="relative flex items-center gap-1.5">
+                          <div className="relative flex-1">
+                            <Search className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              ref={cartSearchInputRef}
+                              type="text"
+                              value={cartSearchQuery}
+                              onChange={(e) => setCartSearchQuery(e.target.value)}
+                              placeholder={
+                                lang === 'hi'
+                                  ? 'आइटम का नाम लिखें और कार्ट में जोड़ें...'
+                                  : 'Search item name to add to cart...'
+                              }
+                              className="w-full bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-600 rounded-xl pl-8 pr-7 py-1.5 text-xs font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none"
+                            />
+                            {cartSearchQuery && (
+                              <button
+                                type="button"
+                                onClick={() => setCartSearchQuery('')}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                           <button
                             type="button"
                             onClick={() => {
-                              setCart([]);
-                              setMixBoxes([]);
-                              setCustomRateOpenMap({});
-                              setSelectedBulkProductIds([]);
-                              setIsBulkPriceModalOpen(false);
-                              setIsSmartSettleEnabled(false);
-                              setSmartSettleWaiver(0);
-                              setCartSchemeFreeQty(0);
-                              setIsCartSchemeOpen(false);
-                              try {
-                                localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
-                              } catch {
-                                // ignore
-                              }
+                              setIsCartSearchOpen(false);
+                              setCartSearchQuery('');
                             }}
-                            className="px-2.5 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-[11px] font-extrabold transition"
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-extrabold shrink-0"
                           >
-                            {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
+                            {lang === 'hi' ? 'बंद' : 'Close'}
                           </button>
                         </div>
-                      )}
-                    </div>
+
+                        {/* Quick Matching Products Results */}
+                        <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                          {(() => {
+                            const inCartSet = new Set(cart.map((c) => c.productId));
+                            const matching = products
+                              .filter((p) =>
+                                cartSearchQuery.trim()
+                                  ? matchesSpaceInsensitive(
+                                      cartSearchQuery,
+                                      p.name,
+                                      p.hindiName,
+                                      p.category,
+                                      p.barcode
+                                    )
+                                  : !inCartSet.has(p.id)
+                              )
+                              .sort((a, b) => {
+                                const aIn = inCartSet.has(a.id) ? 1 : 0;
+                                const bIn = inCartSet.has(b.id) ? 1 : 0;
+                                if (aIn !== bIn) return aIn - bIn;
+                                return a.name.localeCompare(b.name);
+                              })
+                              .slice(0, 8);
+
+                            if (matching.length === 0) {
+                              return (
+                                <div className="p-3 text-center text-[11px] text-slate-400 font-semibold">
+                                  {lang === 'hi'
+                                    ? 'कोई मैचिंग आइटम नहीं मिला'
+                                    : 'No matching products found'}
+                                </div>
+                              );
+                            }
+
+                            return matching.map((prod) => {
+                              const cartEntry = cart.find((c) => c.productId === prod.id);
+                              return (
+                                <div
+                                  key={prod.id}
+                                  className="px-2.5 py-2 flex items-center justify-between gap-2 hover:bg-emerald-50/40 dark:hover:bg-slate-800/70 transition"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                                        {prod.name}
+                                      </span>
+                                      {cartEntry && (
+                                        <span className="px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9px] font-black">
+                                          {cartEntry.cartonQty > 0 ? `${cartEntry.cartonQty}B ` : ''}
+                                          {cartEntry.pieceQty}L in Cart
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                      ₹{prod.salePricePiece}/Ladi • ₹{prod.salePriceCarton}/Box • Stock:{' '}
+                                      {prod.totalPieces} Ladi
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddToCart(prod)}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black flex items-center gap-0.5 shadow-2xs active:scale-95 transition"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>1 Ladi</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddBoxToCart(prod)}
+                                      className="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black flex items-center gap-0.5 shadow-2xs active:scale-95 transition"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>1 Box</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            });
+                          })()}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Sleek Total Ladi Summary & Category Bar */}
                     {cart.length > 0 && (
                       <div className="px-3.5 py-2 bg-emerald-50/70 dark:bg-emerald-950/30 border-b border-emerald-200/80 dark:border-emerald-800/60 shrink-0 space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-extrabold text-slate-700 dark:text-slate-200">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-extrabold text-slate-700 dark:text-slate-200 whitespace-nowrap">
                               {lang === 'hi' ? 'कुल लड़ी:' : 'Total Ladi:'}
                             </span>
-                            {totalCombinedFreeLadi > 0 ? (
+                            {totalCombinedFreeLadi > 0 || totalCombinedFreePouch > 0 ? (
                               <span className="font-black text-xs text-emerald-900 dark:text-emerald-200 bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700 shadow-2xs">
-                                {totalCartBilledLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}{' '}
-                                <span className="text-orange-600 dark:text-orange-400">
-                                  + {totalCombinedFreeLadi} {lang === 'hi' ? 'फ्री' : 'Free'}
-                                </span>{' '}
-                                = {totalCartOutLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                {totalCartBilledLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                {totalCombinedFreeLadi > 0 && (
+                                  <span className="text-orange-600 dark:text-orange-400">
+                                    {' '}
+                                    + {totalCombinedFreeLadi} {lang === 'hi' ? 'लड़ी फ्री' : 'Ladi Free'}
+                                  </span>
+                                )}
+                                {totalCombinedFreePouch > 0 && (
+                                  <span className="text-amber-600 dark:text-amber-400">
+                                    {' '}
+                                    + {totalCombinedFreePouch} {lang === 'hi' ? 'पाउच फ्री' : 'Pouch Free'}
+                                  </span>
+                                )}
                               </span>
                             ) : (
                               <span className="font-black text-xs text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-emerald-300 dark:border-emerald-700 shadow-2xs">
@@ -3661,7 +4000,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           <button
                             type="button"
                             onClick={() => handleOpenMixBoxModal()}
-                            className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-black shadow-2xs flex items-center gap-1 shrink-0 transition active:scale-95"
+                            className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-black shadow-2xs flex items-center gap-1 shrink-0 transition active:scale-95 whitespace-nowrap"
                           >
                             <Package className="w-3.5 h-3.5" />
                             <span>
@@ -3670,7 +4009,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                           </button>
                         </div>
 
-                        {/* Category-wise Ladi Chips + Multi-Select Quick Controls (Select All only visible when >=1 item is selected) */}
+                        {/* Category-wise Ladi Chips + Multi-Select Quick Controls */}
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1 min-w-0">
                             {cartCategoryBreakdown.map((catInfo) => {
@@ -3718,7 +4057,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             })}
                           </div>
 
-                          {selectedBulkProductIds.length > 0 && (
+                          {selectedBulkProductIds.length > 0 ? (
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
@@ -3729,7 +4068,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     handleSelectAllBulkProducts();
                                   }
                                 }}
-                                className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition whitespace-nowrap ${
                                   selectedBulkProductIds.length === cart.length && cart.length > 0
                                     ? 'bg-indigo-600 text-white border-indigo-600'
                                     : 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50'
@@ -3744,6 +4083,10 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   : '☑️ Select All'}
                               </button>
                             </div>
+                          ) : (
+                            <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 hidden sm:inline">
+                              {lang === 'hi' ? 'सिलेक्ट: आइटम दबाकर रखें' : 'Hold item to select'}
+                            </span>
                           )}
                         </div>
                       </div>
@@ -3826,7 +4169,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                             </span>
                                             {(box.freeLadiQty || 0) > 0 && (
                                               <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-orange-500 text-white">
-                                                +{box.freeLadiQty} {lang === 'hi' ? 'लड़ी फ्री' : 'Free'}
+                                                +{box.freeLadiQty} {lang === 'hi' ? 'लड़ी फ्री' : 'Ladi Free'}
+                                              </span>
+                                            )}
+                                            {(box.freePouchQty || 0) > 0 && (
+                                              <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-amber-500 text-white">
+                                                +{box.freePouchQty} {lang === 'hi' ? 'पाउच फ्री' : 'Pouch Free'}
                                               </span>
                                             )}
                                           </div>
@@ -3909,7 +4257,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             </div>
                           )}
 
-                          {/* Cart Items List with Always-Visible Checkbox next to each item */}
+                          {/* Cart Items List: Product Image on Left + Smooth Full-Card Tap & Hold Selection + Ladi Qty @price [Counter] [Total] */}
                           <div className="space-y-2">
                             {cart.map((item) => {
                               const product = products.find((p) => p.id === item.productId);
@@ -3947,67 +4295,108 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               const isCustomRateOpen =
                                 Boolean(customRateOpenMap[item.productId]) ||
                                 Boolean(isCustomRateProduct);
+                              const isBoxOpen =
+                                item.cartonQty > 0 || Boolean(boxStepperOpenMap[item.productId]);
                               const isBulkSelected = selectedBulkProductIds.includes(item.productId);
+                              const isPressingThis = pressingProductId === item.productId;
+                              const ladiRowTotal = Math.round(item.pieceQty * item.piecePrice);
+                              const boxRowTotal = Math.round(item.cartonQty * item.cartonPrice);
 
                               return (
                                 <div
                                   key={item.productId}
-                                  className={`rounded-xl border p-2.5 transition ${
+                                  onPointerDown={(e) => startItemLongPress(item.productId, e)}
+                                  onPointerMove={handleItemPointerMove}
+                                  onPointerUp={cancelItemLongPress}
+                                  onPointerCancel={cancelItemLongPress}
+                                  onContextMenu={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    if (longPressTriggeredRef.current) {
+                                      longPressTriggeredRef.current = false;
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      return;
+                                    }
+                                    const targetEl = e.target as HTMLElement | null;
+                                    if (
+                                      targetEl &&
+                                      (targetEl.tagName === 'INPUT' ||
+                                        targetEl.tagName === 'SELECT')
+                                    ) {
+                                      return;
+                                    }
+                                    if (selectedBulkProductIds.length > 0) {
+                                      handleToggleBulkSelectProduct(item.productId);
+                                    }
+                                  }}
+                                  className={`rounded-xl border p-2.5 transition-all duration-150 select-none cursor-pointer ${
+                                    isPressingThis ? 'scale-[0.985] ring-2 ring-indigo-400/60' : ''
+                                  } ${
                                     isExceeded
                                       ? 'border-rose-400 bg-rose-50/40 dark:bg-rose-950/30'
                                       : isBulkSelected
-                                      ? 'border-2 border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30'
+                                      ? 'border-2 border-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/40 shadow-2xs'
                                       : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50'
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                                      {/* Always-Visible Checkbox Next to Each Item for Bulk Price Edit */}
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          handleToggleBulkSelectProduct(item.productId)
-                                        }
-                                        className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition ${
-                                          isBulkSelected
-                                            ? 'bg-indigo-600 border-indigo-600 text-white shadow-2xs'
-                                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-transparent hover:border-indigo-400'
-                                        }`}
-                                        title={
-                                          lang === 'hi'
-                                            ? 'एक साथ रेट बदलने के लिए चुनें'
-                                            : 'Select item for Bulk Price Edit'
-                                        }
-                                      >
-                                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                      </button>
+                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                      {/* Product Image Only on Left (with clean selection checkmark overlay when selected) */}
+                                      <div className="relative shrink-0">
+                                        {product?.image ? (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              if (longPressTriggeredRef.current) {
+                                                longPressTriggeredRef.current = false;
+                                                return;
+                                              }
+                                              if (selectedBulkProductIds.length > 0) {
+                                                handleToggleBulkSelectProduct(item.productId);
+                                                return;
+                                              }
+                                              setViewerProduct(product);
+                                            }}
+                                            className={`w-11 h-11 rounded-xl overflow-hidden border-2 bg-white shrink-0 relative group shadow-2xs transition ${
+                                              isBulkSelected
+                                                ? 'border-indigo-600 dark:border-indigo-400'
+                                                : 'border-emerald-400 dark:border-emerald-600'
+                                            }`}
+                                            title={
+                                              lang === 'hi'
+                                                ? 'फोटो बड़ी करें'
+                                                : 'View Product Photo'
+                                            }
+                                          >
+                                            <img
+                                              src={product.image}
+                                              alt={item.productName}
+                                              className="w-full h-full object-cover"
+                                            />
+                                          </button>
+                                        ) : (
+                                          <div
+                                            className={`w-11 h-11 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                                              isBulkSelected
+                                                ? 'bg-indigo-600/15 border-indigo-500 text-indigo-400'
+                                                : 'bg-slate-200/70 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                                            }`}
+                                          >
+                                            <Package className="w-5 h-5" />
+                                          </div>
+                                        )}
 
-                                      {product?.image && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setViewerProduct(product)}
-                                          className="w-10 h-10 rounded-lg overflow-hidden border border-emerald-400 dark:border-emerald-600 bg-white shrink-0 relative group shadow-2xs"
-                                          title={
-                                            lang === 'hi'
-                                              ? 'फोटो बड़ी करें'
-                                              : 'View Product Photo'
-                                          }
-                                        >
-                                          <img
-                                            src={product.image}
-                                            alt={item.productName}
-                                            className="w-full h-full object-cover"
-                                          />
-                                        </button>
-                                      )}
-                                      <div
-                                        onClick={() =>
-                                          handleToggleBulkSelectProduct(item.productId)
-                                        }
-                                        className="min-w-0 flex-1 cursor-pointer select-none"
-                                      >
+                                        {isBulkSelected && (
+                                          <span className="w-4.5 h-4.5 rounded-full bg-indigo-600 text-white border-2 border-white dark:border-slate-900 flex items-center justify-center absolute -top-1.5 -right-1.5 shadow-xs pointer-events-none">
+                                            <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-1.5 flex-wrap">
-                                          <h4 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
+                                          <h4 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white leading-snug break-words">
                                             {item.productName}
                                           </h4>
                                           {product?.category && (
@@ -4016,18 +4405,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                             </span>
                                           )}
                                         </div>
-                                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
-                                            1 Box = {item.packSize} Ladi •{' '}
-                                            <strong className="text-emerald-700 dark:text-emerald-400">
-                                              {itemTotalLadi} {lang === 'hi' ? 'लड़ी' : 'Ladi'}
-                                            </strong>{' '}
-                                            •{' '}
-                                            <strong className="text-slate-900 dark:text-white">
-                                              ₹{item.totalAmount.toLocaleString('en-IN')}
-                                            </strong>
-                                          </span>
-                                        </div>
+
                                         {packedInMixBoxLadi > 0 && (
                                           <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                                             <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
@@ -4045,16 +4423,40 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     </div>
 
                                     <div className="flex items-center gap-1 shrink-0">
-                                      {/* Optional Custom Rate Button (Default hidden, only opens on tap) */}
+                                      {/* On-Demand Box Option Button (Hidden when Box is already open; keeps Ladi-first layout clean!) */}
+                                      {!isBoxOpen && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setBoxStepperOpenMap((prev) => ({
+                                              ...prev,
+                                              [item.productId]: true,
+                                            }));
+                                          }}
+                                          className="px-2 py-1 rounded-lg text-[10px] font-extrabold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400 hover:text-emerald-700 transition flex items-center gap-0.5 whitespace-nowrap"
+                                          title={
+                                            lang === 'hi'
+                                              ? `बॉक्स जोड़ें (1 Box = ${item.packSize} लड़ी)`
+                                              : `Add Box (1 Box = ${item.packSize} Ladi)`
+                                          }
+                                        >
+                                          <Plus className="w-2.5 h-2.5" />
+                                          <span>Box</span>
+                                        </button>
+                                      )}
+
+                                      {/* Optional Custom Rate Button */}
                                       <button
                                         type="button"
-                                        onClick={() =>
+                                        onClick={(e) => {
+                                          e.stopPropagation();
                                           setCustomRateOpenMap((prev) => ({
                                             ...prev,
                                             [item.productId]: !isCustomRateOpen,
-                                          }))
-                                        }
-                                        className={`px-2 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 border transition ${
+                                          }));
+                                        }}
+                                        className={`px-2 py-1 rounded-lg text-[10px] font-extrabold flex items-center gap-1 border transition whitespace-nowrap ${
                                           isCustomRateOpen || isCustomRateProduct
                                             ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
                                             : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-blue-300'
@@ -4064,17 +4466,20 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                         <span>
                                           {isCustomRateProduct
                                             ? lang === 'hi'
-                                              ? 'कस्टम रेट'
+                                              ? 'कस्टम'
                                               : 'Custom'
                                             : lang === 'hi'
-                                            ? 'रेट बदलें'
+                                            ? 'रेट'
                                             : 'Rate'}
                                         </span>
                                       </button>
 
                                       <button
                                         type="button"
-                                        onClick={() => handleRemoveFromCart(item.productId)}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleRemoveFromCart(item.productId);
+                                        }}
                                         className="p-1 text-slate-400 hover:text-rose-600 rounded"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -4082,91 +4487,42 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     </div>
                                   </div>
 
-                                  {/* Compact Box & Ladi Steppers */}
-                                  <div className="mt-2 grid grid-cols-2 gap-2">
-                                    {/* Box Qty */}
-                                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5">
-                                      <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-0.5">
-                                        <span>Box</span>
-                                        <span
-                                          className={
-                                            product && item.cartonPrice !== product.salePriceCarton
-                                              ? 'text-blue-600 dark:text-blue-400 font-black'
-                                              : ''
-                                          }
-                                        >
-                                          ₹{item.cartonPrice}
+                                  {/* Full-Width Stacked Quantity Rows (Never overlaps on mobile!): Left = Ladi Qty @price | Middle = Counter [- qty +] | Right = Total ₹ */}
+                                  <div className="mt-2 space-y-1.5">
+                                    {/* Primary Ladi Qty Row */}
+                                    <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                      {/* Left: Ladi Qty @price */}
+                                      <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+                                        <span className="text-[11px] font-black text-emerald-800 dark:text-emerald-300 whitespace-nowrap">
+                                          {lang === 'hi' ? 'लड़ी (Ladi)' : 'Ladi Qty'}
                                         </span>
-                                      </div>
-                                      <div className="flex items-center gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleUpdateItemQty(
-                                              item.productId,
-                                              Math.max(0, item.cartonQty - 1),
-                                              item.pieceQty
-                                            )
-                                          }
-                                          className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
-                                        >
-                                          -
-                                        </button>
-                                        <input
-                                          type="number"
-                                          min="0"
-                                          value={item.cartonQty === 0 ? '' : item.cartonQty}
-                                          placeholder="0"
-                                          onChange={(e) =>
-                                            handleUpdateItemQty(
-                                              item.productId,
-                                              parseInt(e.target.value) || 0,
-                                              item.pieceQty
-                                            )
-                                          }
-                                          className="w-full text-center font-black text-xs bg-transparent py-1 text-slate-900 dark:text-white focus:outline-none"
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleUpdateItemQty(
-                                              item.productId,
-                                              item.cartonQty + 1,
-                                              item.pieceQty
-                                            )
-                                          }
-                                          className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
-                                        >
-                                          +
-                                        </button>
-                                      </div>
-                                    </div>
-
-                                    {/* Ladi Qty */}
-                                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-1.5">
-                                      <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1 px-0.5">
-                                        <span>Ladi</span>
                                         <span
-                                          className={
+                                          className={`text-[11px] font-bold whitespace-nowrap ${
                                             product && item.piecePrice !== product.salePricePiece
                                               ? 'text-blue-600 dark:text-blue-400 font-black'
-                                              : ''
-                                          }
+                                              : 'text-slate-400 dark:text-slate-500'
+                                          }`}
                                         >
-                                          ₹{item.piecePrice}
+                                          @₹{item.piecePrice}
                                         </span>
                                       </div>
-                                      <div className="flex items-center gap-1">
+
+                                      {/* Middle: Counter [-  qty  +] */}
+                                      <div
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="flex items-center gap-1.5 shrink-0"
+                                      >
                                         <button
                                           type="button"
-                                          onClick={() =>
+                                          onClick={(e) => {
+                                            e.stopPropagation();
                                             handleUpdateItemQty(
                                               item.productId,
                                               item.cartonQty,
                                               Math.max(0, item.pieceQty - 1)
-                                            )
-                                          }
-                                          className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
+                                            );
+                                          }}
+                                          className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-black text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
                                         >
                                           -
                                         </button>
@@ -4175,6 +4531,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                           min="0"
                                           value={item.pieceQty === 0 ? '' : item.pieceQty}
                                           placeholder="0"
+                                          onClick={(e) => e.stopPropagation()}
                                           onChange={(e) =>
                                             handleUpdateItemQty(
                                               item.productId,
@@ -4182,32 +4539,144 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                               parseInt(e.target.value) || 0
                                             )
                                           }
-                                          className="w-full text-center font-black text-xs bg-transparent py-1 text-slate-900 dark:text-white focus:outline-none"
+                                          className="w-12 text-center font-black text-sm bg-emerald-50/70 dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 rounded-lg py-0.5 text-emerald-900 dark:text-emerald-200 focus:outline-none"
                                         />
                                         <button
                                           type="button"
-                                          onClick={() =>
+                                          onClick={(e) => {
+                                            e.stopPropagation();
                                             handleUpdateItemQty(
                                               item.productId,
                                               item.cartonQty,
                                               item.pieceQty + 1
-                                            )
-                                          }
-                                          className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
+                                            );
+                                          }}
+                                          className="w-7 h-7 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-black text-white flex items-center justify-center text-sm active:scale-95 shadow-2xs"
                                         >
                                           +
                                         </button>
                                       </div>
+
+                                      {/* Right: Total Amount for Ladi */}
+                                      <div className="min-w-[54px] text-right shrink-0">
+                                        <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white whitespace-nowrap">
+                                          ₹{ladiRowTotal.toLocaleString('en-IN')}
+                                        </span>
+                                      </div>
                                     </div>
+
+                                    {/* On-Demand Box Qty Row (Stacked full-width below Ladi row so it NEVER overlaps!) */}
+                                    {isBoxOpen && (
+                                      <div className="bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                        {/* Left: Box (packSize L) @price */}
+                                        <div className="flex items-center gap-1 min-w-0 shrink-0">
+                                          <span className="text-[11px] font-black text-blue-800 dark:text-blue-300 whitespace-nowrap">
+                                            Box ({item.packSize}L)
+                                          </span>
+                                          <span
+                                            className={`text-[10px] font-bold whitespace-nowrap ${
+                                              product && item.cartonPrice !== product.salePriceCarton
+                                                ? 'text-blue-600 dark:text-blue-400 font-black'
+                                                : 'text-slate-400 dark:text-slate-500'
+                                            }`}
+                                          >
+                                            @₹{item.cartonPrice}
+                                          </span>
+                                        </div>
+
+                                        {/* Middle: Box Counter [-  qty  +] */}
+                                        <div
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="flex items-center gap-1.5 shrink-0"
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              const nextBox = Math.max(0, item.cartonQty - 1);
+                                              handleUpdateItemQty(
+                                                item.productId,
+                                                nextBox,
+                                                item.pieceQty
+                                              );
+                                              if (nextBox === 0) {
+                                                setBoxStepperOpenMap((prev) => ({
+                                                  ...prev,
+                                                  [item.productId]: false,
+                                                }));
+                                              }
+                                            }}
+                                            className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 font-black text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
+                                          >
+                                            -
+                                          </button>
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            value={item.cartonQty === 0 ? '' : item.cartonQty}
+                                            placeholder="0"
+                                            onClick={(e) => e.stopPropagation()}
+                                            onChange={(e) =>
+                                              handleUpdateItemQty(
+                                                item.productId,
+                                                parseInt(e.target.value) || 0,
+                                                item.pieceQty
+                                              )
+                                            }
+                                            className="w-12 text-center font-black text-sm bg-blue-50/60 dark:bg-slate-800 border border-blue-200 dark:border-blue-800 rounded-lg py-0.5 text-slate-900 dark:text-white focus:outline-none"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleUpdateItemQty(
+                                                item.productId,
+                                                item.cartonQty + 1,
+                                                item.pieceQty
+                                              );
+                                            }}
+                                            className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 font-black text-white flex items-center justify-center text-sm active:scale-95 shadow-2xs"
+                                          >
+                                            +
+                                          </button>
+                                        </div>
+
+                                        {/* Right: Box Total + Hide Box button */}
+                                        <div className="min-w-[54px] flex items-center justify-end gap-1 shrink-0">
+                                          <span className="text-xs sm:text-sm font-black text-blue-700 dark:text-blue-300 whitespace-nowrap">
+                                            ₹{boxRowTotal.toLocaleString('en-IN')}
+                                          </span>
+                                          {item.cartonQty === 0 && (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                setBoxStepperOpenMap((prev) => ({
+                                                  ...prev,
+                                                  [item.productId]: false,
+                                                }));
+                                              }}
+                                              className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                                              title={lang === 'hi' ? 'Box छुपाएं' : 'Hide Box'}
+                                            >
+                                              <X className="w-3.5 h-3.5" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+                                    )}
                                   </div>
 
                                   {/* Expandable Panel: Custom Price for Box and Ladi (Hidden by default!) */}
                                   {isCustomRateOpen && (
-                                    <div className="mt-2 p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 space-y-1.5">
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="mt-2 p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 space-y-1.5"
+                                    >
                                       <div className="flex items-center justify-between">
                                         <span className="text-[10px] font-black text-blue-800 dark:text-blue-300">
                                           {lang === 'hi'
-                                            ? '🏷️ इस बिल के लिए कस्टम रेट (Box / Ladi)'
+                                            ? '🏷️ इस बिल के लिए कस्टम रेट (Ladi / Box)'
                                             : '🏷️ Custom Rate for this Customer'}
                                         </span>
                                         {product && isCustomRateProduct && (
@@ -4232,22 +4701,6 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                       <div className="grid grid-cols-2 gap-2">
                                         <div>
                                           <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
-                                            {lang === 'hi' ? 'बॉक्स रेट (₹/Box)' : 'Box Price (₹)'}
-                                          </label>
-                                          <input
-                                            type="number"
-                                            min="0"
-                                            value={item.cartonPrice === 0 ? '' : item.cartonPrice}
-                                            onChange={(e) =>
-                                              handleUpdateCartItem(item.productId, {
-                                                cartonPrice: parseFloat(e.target.value) || 0,
-                                              })
-                                            }
-                                            className="w-full bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none"
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
                                             {lang === 'hi' ? 'लड़ी रेट (₹/Ladi)' : 'Ladi Price (₹)'}
                                           </label>
                                           <input
@@ -4257,6 +4710,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                             onChange={(e) =>
                                               handleUpdateCartItem(item.productId, {
                                                 piecePrice: parseFloat(e.target.value) || 0,
+                                              })
+                                            }
+                                            className="w-full bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none"
+                                          />
+                                        </div>
+                                        <div>
+                                          <label className="text-[9px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
+                                            {lang === 'hi' ? 'बॉक्स रेट (₹/Box)' : 'Box Price (₹)'}
+                                          </label>
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            value={item.cartonPrice === 0 ? '' : item.cartonPrice}
+                                            onChange={(e) =>
+                                              handleUpdateCartItem(item.productId, {
+                                                cartonPrice: parseFloat(e.target.value) || 0,
                                               })
                                             }
                                             className="w-full bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none"
@@ -4281,7 +4750,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             })}
                           </div>
 
-                          {/* WHOLE-CART SCHEME SECTION (Applies to entire cart, e.g., 20 Ladi par 1 Ladi Free -> Billed 20, Gets 21!) */}
+                          {/* WHOLE-CART SCHEME SECTION: Supports Both Free Ladi AND Free ₹10 Namkeen Pouch (1 Ladi = 10 Pouch, deducts exact buy value from profit!) */}
                           <div className="rounded-xl border border-orange-200 dark:border-orange-800/80 bg-orange-50/50 dark:bg-orange-950/25 p-2.5 space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <button
@@ -4293,26 +4762,31 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   <Gift className="w-3.5 h-3.5" />
                                 </div>
                                 <div className="min-w-0">
-                                  <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
                                     <span>
                                       {lang === 'hi'
-                                        ? 'पूरी कार्ट पर स्कीम / फ्री लड़ी'
-                                        : 'Whole Cart Scheme / Free Ladi'}
+                                        ? 'स्कीम: फ्री लड़ी / ₹10 नमकीन पाउच'
+                                        : 'Scheme: Free Ladi / ₹10 Pouch'}
                                     </span>
                                     {cartSchemeFreeQty > 0 && (
                                       <span className="px-1.5 py-0.2 rounded bg-orange-600 text-white text-[10px] font-black">
-                                        +{cartSchemeFreeQty} FREE
+                                        +{cartSchemeFreeQty} {lang === 'hi' ? 'लड़ी फ्री' : 'Ladi Free'}
+                                      </span>
+                                    )}
+                                    {cartSchemeFreePouchQty > 0 && (
+                                      <span className="px-1.5 py-0.2 rounded bg-amber-600 text-white text-[10px] font-black">
+                                        +{cartSchemeFreePouchQty} {lang === 'hi' ? 'पाउच फ्री' : 'Pouch Free'}
                                       </span>
                                     )}
                                   </div>
                                   <p className="text-[10px] text-orange-800 dark:text-orange-300 font-semibold truncate">
-                                    {cartSchemeFreeQty > 0
+                                    {cartSchemeFreeQty > 0 || cartSchemeFreePouchQty > 0
                                       ? lang === 'hi'
-                                        ? `बिलिंग: ${totalCartBilledLadi} लड़ी • ग्राहक को मिलेंगी: ${totalCartOutLadi} लड़ी`
-                                        : `Billed: ${totalCartBilledLadi} Ladi • Customer Gets: ${totalCartOutLadi} Ladi`
+                                        ? `फ्री आइटम की खरीद कीमत (Buy Cost) प्रॉफिट से अपने-आप घटेगी`
+                                        : `Buy cost of free Ladi & Pouches is automatically deducted from Profit`
                                       : lang === 'hi'
-                                      ? `जैसे 20 लड़ी पर 1 लड़ी फ्री (अभी कार्ट में ${totalCartBilledLadi} लड़ी हैं)`
-                                      : `e.g. 1 Ladi Free on 20 Ladi (Cart has ${totalCartBilledLadi} Ladi)`}
+                                      ? `फ्री लड़ी या ₹10 नमकीन के फ्री पाउच (1 लड़ी = 10 पाउच) जोड़ें`
+                                      : `Add Free Ladi or ₹10 Namkeen Free Pouches (1 Ladi = 10 Pouches)`}
                                   </p>
                                 </div>
                               </button>
@@ -4320,13 +4794,13 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setIsCartSchemeOpen(!isCartSchemeOpen)}
-                                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-700 dark:text-orange-300 shrink-0"
+                                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-700 dark:text-orange-300 shrink-0 whitespace-nowrap"
                               >
                                 {isCartSchemeOpen
                                   ? lang === 'hi'
                                     ? 'बंद करें'
                                     : 'Hide'
-                                  : cartSchemeFreeQty > 0
+                                  : cartSchemeFreeQty > 0 || cartSchemeFreePouchQty > 0
                                   ? lang === 'hi'
                                     ? 'बदलें'
                                     : 'Edit'
@@ -4337,160 +4811,410 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             </div>
 
                             {isCartSchemeOpen && (
-                              <div className="pt-2 border-t border-orange-200/80 dark:border-orange-800/60 space-y-2">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
-                                    {lang === 'hi'
-                                      ? 'फ्री लड़ी संख्या (बिल में ₹0):'
-                                      : 'Free Ladi Qty (₹0 on Bill):'}
-                                  </span>
+                              <div className="pt-2 border-t border-orange-200/80 dark:border-orange-800/60 space-y-2.5">
+                                {/* Option 1: Free Ladi (लड़ी) */}
+                                <div className="rounded-lg bg-white/80 dark:bg-slate-900/80 border border-orange-200 dark:border-orange-800/70 p-2 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                      <span className="text-[11px] font-black text-slate-800 dark:text-slate-100 block">
+                                        {lang === 'hi'
+                                          ? '1. फ्री लड़ी (Free Ladi):'
+                                          : '1. Free Ladi Qty:'}
+                                      </span>
+                                      <span className="text-[9px] font-bold text-slate-500">
+                                        {lang === 'hi'
+                                          ? '1 पूरी लड़ी फ्री देने पर उसकी Buy Price प्रॉफिट से घटेगी'
+                                          : 'Deducts 1 full Ladi buy cost per free Ladi'}
+                                      </span>
+                                    </div>
 
-                                  <div className="flex items-center gap-1 bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg p-1">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setCartSchemeFreeQty(Math.max(0, cartSchemeFreeQty - 1))
-                                      }
-                                      className="w-6 h-6 rounded bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-300 font-black text-xs flex items-center justify-center"
-                                    >
-                                      -
-                                    </button>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      value={cartSchemeFreeQty === 0 ? '' : cartSchemeFreeQty}
-                                      placeholder="0"
-                                      onChange={(e) =>
-                                        setCartSchemeFreeQty(
-                                          Math.max(0, parseInt(e.target.value) || 0)
-                                        )
-                                      }
-                                      className="w-11 text-center font-black text-xs bg-transparent text-orange-800 dark:text-orange-200 focus:outline-none"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => setCartSchemeFreeQty(cartSchemeFreeQty + 1)}
-                                      className="w-6 h-6 rounded bg-orange-100 dark:bg-orange-950 text-orange-800 dark:text-orange-300 font-black text-xs flex items-center justify-center"
-                                    >
-                                      +
-                                    </button>
+                                    <div className="flex items-center gap-1 bg-orange-50 dark:bg-slate-800 border border-orange-300 dark:border-orange-700 rounded-lg p-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCartSchemeFreeQty(Math.max(0, cartSchemeFreeQty - 1))
+                                        }
+                                        className="w-6 h-6 rounded bg-orange-200/80 dark:bg-orange-950 text-orange-900 dark:text-orange-300 font-black text-xs flex items-center justify-center"
+                                      >
+                                        -
+                                      </button>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        value={cartSchemeFreeQty === 0 ? '' : cartSchemeFreeQty}
+                                        placeholder="0"
+                                        onChange={(e) =>
+                                          setCartSchemeFreeQty(
+                                            Math.max(0, parseInt(e.target.value) || 0)
+                                          )
+                                        }
+                                        className="w-11 text-center font-black text-xs bg-transparent text-orange-900 dark:text-orange-200 focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => setCartSchemeFreeQty(cartSchemeFreeQty + 1)}
+                                        className="w-6 h-6 rounded bg-orange-600 text-white font-black text-xs flex items-center justify-center"
+                                      >
+                                        +
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
 
-                                {/* Quick 1-Tap Cart Scheme Calculators */}
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const autoFree = Math.max(
-                                        1,
-                                        Math.floor(totalCartBilledLadi / 20)
-                                      );
-                                      setCartSchemeFreeQty(autoFree);
-                                    }}
-                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
-                                  >
-                                    {lang === 'hi'
-                                      ? `हर 20 लड़ी पर 1 फ्री (+${Math.max(
-                                          1,
-                                          Math.floor(totalCartBilledLadi / 20)
-                                        )} लड़ी)`
-                                      : `1 Free per 20 Ladi (+${Math.max(
-                                          1,
-                                          Math.floor(totalCartBilledLadi / 20)
-                                        )} Free)`}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setCartSchemeFreeQty(1)}
-                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
-                                  >
-                                    +1 Ladi Free
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setCartSchemeFreeQty(2)}
-                                    className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
-                                  >
-                                    +2 Ladi Free
-                                  </button>
-                                  {cartSchemeFreeQty > 0 && (
+                                  {/* Quick 1-Tap Free Ladi Buttons */}
+                                  <div className="flex items-center gap-1.5 flex-wrap">
                                     <button
                                       type="button"
-                                      onClick={() => setCartSchemeFreeQty(0)}
-                                      className="px-1.5 py-0.5 text-[10px] font-bold text-rose-600 hover:underline ml-auto"
+                                      onClick={() => {
+                                        const autoFree = Math.max(
+                                          1,
+                                          Math.floor(totalCartBilledLadi / 20)
+                                        );
+                                        setCartSchemeFreeQty(autoFree);
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-orange-50 dark:bg-slate-800 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
                                     >
-                                      {lang === 'hi' ? 'हटाएं' : 'Remove'}
+                                      {lang === 'hi'
+                                        ? `हर 20 लड़ी पर 1 फ्री (+${Math.max(
+                                            1,
+                                            Math.floor(totalCartBilledLadi / 20)
+                                          )} लड़ी)`
+                                        : `1 Free per 20 Ladi (+${Math.max(
+                                            1,
+                                            Math.floor(totalCartBilledLadi / 20)
+                                          )} Free)`}
                                     </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setCartSchemeFreeQty(1)}
+                                      className="px-2 py-1 rounded-lg bg-orange-50 dark:bg-slate-800 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
+                                    >
+                                      +1 Ladi
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setCartSchemeFreeQty(2)}
+                                      className="px-2 py-1 rounded-lg bg-orange-50 dark:bg-slate-800 border border-orange-300 dark:border-orange-700 text-[10px] font-extrabold text-orange-800 dark:text-orange-300 hover:bg-orange-100 transition"
+                                    >
+                                      +2 Ladi
+                                    </button>
+                                    {cartSchemeFreeQty > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCartSchemeFreeQty(0)}
+                                        className="px-1.5 py-0.5 text-[10px] font-bold text-rose-600 hover:underline ml-auto"
+                                      >
+                                        {lang === 'hi' ? 'हटाएं' : 'Clear'}
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {cartSchemeFreeQty > 0 && (
+                                    <div className="pt-1 border-t border-orange-100 dark:border-slate-800 space-y-1.5">
+                                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 block">
+                                        {lang === 'hi'
+                                          ? 'फ्री लड़ी का आइटम (स्टॉक व Buy Cost के लिए):'
+                                          : 'Free Ladi Product (for Stock & Buy Cost):'}
+                                      </label>
+                                      <select
+                                        value={cartSchemeFreeProductId}
+                                        onChange={(e) => setCartSchemeFreeProductId(e.target.value)}
+                                        className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+                                      >
+                                        {cart.map((c) => (
+                                          <option key={c.productId} value={c.productId}>
+                                            {c.productName} ({lang === 'hi' ? 'कार्ट आइटम' : 'In Cart'})
+                                          </option>
+                                        ))}
+                                        {products
+                                          .filter((p) => !cart.some((c) => c.productId === p.id))
+                                          .map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                              {p.name}
+                                            </option>
+                                          ))}
+                                      </select>
+
+                                      {/* Live Buy Cost Profit Deduction Calculation for Free Ladi (Matches Free Pouch calculation!) */}
+                                      {(() => {
+                                        const targetId =
+                                          cartSchemeFreeProductId || cart[0]?.productId;
+                                        const targetProd = products.find((p) => p.id === targetId);
+                                        const ladiBuy = resolveProductBuyPricePerLadi(
+                                          targetProd,
+                                          cart.find((c) => c.productId === targetId)?.packSize
+                                        );
+                                        const totalLadiBuyCost = cartSchemeFreeQty * ladiBuy;
+                                        return (
+                                          <div className="px-2 py-1 rounded-lg bg-orange-100/80 dark:bg-orange-950/60 text-[10px] font-extrabold text-orange-900 dark:text-orange-200 flex items-center justify-between gap-2">
+                                            <span>
+                                              {lang === 'hi'
+                                                ? `1 लड़ी खरीद ₹${formatPerLadiAmount(ladiBuy)} × ${cartSchemeFreeQty} फ्री लड़ी`
+                                                : `1 Ladi Buy ₹${formatPerLadiAmount(ladiBuy)} × ${cartSchemeFreeQty} Free Ladi`}
+                                            </span>
+                                            <span className="text-rose-600 dark:text-rose-400 font-black whitespace-nowrap">
+                                              -₹{formatPerLadiAmount(totalLadiBuyCost)}{' '}
+                                              {lang === 'hi' ? 'प्रॉफिट से घटेगा' : 'from Profit'}
+                                            </span>
+                                          </div>
+                                        );
+                                      })()}
+                                    </div>
                                   )}
                                 </div>
 
-                                {/* Optional: Which item's stock to deduct for the free ladi */}
-                                {cartSchemeFreeQty > 0 && !isOldPadBill && (
-                                  <div>
-                                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 block mb-1">
-                                      {lang === 'hi'
-                                        ? 'फ्री लड़ी किस आइटम के स्टॉक से काटनी है?'
-                                        : 'Deduct free ladi stock from which product?'}
-                                    </label>
-                                    <select
-                                      value={cartSchemeFreeProductId}
-                                      onChange={(e) => setCartSchemeFreeProductId(e.target.value)}
-                                      className="w-full bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
-                                    >
-                                      {cart.map((c) => (
-                                        <option key={c.productId} value={c.productId}>
-                                          {c.productName} ({lang === 'hi' ? 'कार्ट आइटम' : 'In Cart'})
-                                        </option>
-                                      ))}
-                                      {products
-                                        .filter((p) => !cart.some((c) => c.productId === p.id))
-                                        .map((p) => (
-                                          <option key={p.id} value={p.id}>
-                                            {p.name}
+                                {/* Option 2: Free Pouch (₹10 Namkeen: 1 Ladi = 10 Pouches) */}
+                                <div className="rounded-lg bg-white/80 dark:bg-slate-900/80 border border-amber-300 dark:border-amber-700/80 p-2 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-[11px] font-black text-slate-800 dark:text-slate-100">
+                                          {lang === 'hi'
+                                            ? '2. फ्री पाउच (₹10 नमकीन पाउच):'
+                                            : '2. Free Pouch (₹10 Namkeen):'}
+                                        </span>
+                                        <span className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[9px] font-black">
+                                          1 {lang === 'hi' ? 'लड़ी' : 'Ladi'} = {POUCHES_PER_LADI}{' '}
+                                          {lang === 'hi' ? 'पाउच' : 'Pouches'}
+                                        </span>
+                                      </div>
+                                      <span className="text-[9px] font-bold text-slate-500 block">
+                                        {lang === 'hi'
+                                          ? 'जितने पाउच फ्री देंगे, उतने पाउच की Buy Value (लड़ी खरीद ÷ 10) प्रॉफिट से घटेगी'
+                                          : 'Deducts exact per-pouch buy cost (Ladi Buy Price ÷ 10) from profit'}
+                                      </span>
+                                    </div>
+
+                                    <div className="flex items-center gap-1 bg-amber-50 dark:bg-slate-800 border border-amber-300 dark:border-amber-700 rounded-lg p-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCartSchemeFreePouchQty(
+                                            Math.max(0, cartSchemeFreePouchQty - 1)
+                                          )
+                                        }
+                                        className="w-6 h-6 rounded bg-amber-200/80 dark:bg-amber-950 text-amber-900 dark:text-amber-300 font-black text-xs flex items-center justify-center"
+                                      >
+                                        -
+                                      </button>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        value={
+                                          cartSchemeFreePouchQty === 0 ? '' : cartSchemeFreePouchQty
+                                        }
+                                        placeholder="0"
+                                        onChange={(e) =>
+                                          setCartSchemeFreePouchQty(
+                                            Math.max(0, parseInt(e.target.value) || 0)
+                                          )
+                                        }
+                                        className="w-11 text-center font-black text-xs bg-transparent text-amber-900 dark:text-amber-200 focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCartSchemeFreePouchQty(cartSchemeFreePouchQty + 1)
+                                        }
+                                        className="w-6 h-6 rounded bg-amber-600 text-white font-black text-xs flex items-center justify-center"
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {/* Quick 1-Tap Free Pouch Buttons */}
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {[1, 2, 3, 5, 10].map((pCount) => (
+                                      <button
+                                        key={pCount}
+                                        type="button"
+                                        onClick={() => setCartSchemeFreePouchQty(pCount)}
+                                        className={`px-2 py-1 rounded-lg border text-[10px] font-extrabold transition ${
+                                          cartSchemeFreePouchQty === pCount
+                                            ? 'bg-amber-600 text-white border-amber-600'
+                                            : 'bg-amber-50 dark:bg-slate-800 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-300 hover:bg-amber-100'
+                                        }`}
+                                      >
+                                        +{pCount} {lang === 'hi' ? 'पाउच' : 'Pouch'}
+                                        {pCount === 10
+                                          ? lang === 'hi'
+                                            ? ' (1 लड़ी)'
+                                            : ' (1 Ladi)'
+                                          : ''}
+                                      </button>
+                                    ))}
+                                    {cartSchemeFreePouchQty > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCartSchemeFreePouchQty(0)}
+                                        className="px-1.5 py-0.5 text-[10px] font-bold text-rose-600 hover:underline ml-auto"
+                                      >
+                                        {lang === 'hi' ? 'हटाएं' : 'Clear'}
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {cartSchemeFreePouchQty > 0 && (
+                                    <div className="pt-1 border-t border-amber-100 dark:border-slate-800 space-y-1.5">
+                                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300 block">
+                                        {lang === 'hi'
+                                          ? 'कौन-सा ₹10 नमकीन पाउच फ्री दिया है?'
+                                          : 'Which ₹10 Namkeen product pouch is given free?'}
+                                      </label>
+                                      <select
+                                        value={
+                                          cartSchemeFreePouchProductId || cartSchemeFreeProductId
+                                        }
+                                        onChange={(e) =>
+                                          setCartSchemeFreePouchProductId(e.target.value)
+                                        }
+                                        className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-white focus:outline-none"
+                                      >
+                                        {cart.map((c) => (
+                                          <option key={c.productId} value={c.productId}>
+                                            {c.productName} ({lang === 'hi' ? 'कार्ट आइटम' : 'In Cart'})
                                           </option>
                                         ))}
-                                    </select>
-                                  </div>
-                                )}
+                                        {products
+                                          .filter((p) => !cart.some((c) => c.productId === p.id))
+                                          .map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                              {p.name}
+                                            </option>
+                                          ))}
+                                      </select>
+
+                                      {(() => {
+                                        const targetId =
+                                          cartSchemeFreePouchProductId ||
+                                          cartSchemeFreeProductId ||
+                                          cart[0]?.productId;
+                                        const targetProd = products.find((p) => p.id === targetId);
+                                        const ladiBuy = resolveProductBuyPricePerLadi(
+                                          targetProd,
+                                          cart.find((c) => c.productId === targetId)?.packSize
+                                        );
+                                        const perPouchBuy = ladiBuy / POUCHES_PER_LADI;
+                                        const totalPouchBuyCost =
+                                          cartSchemeFreePouchQty * perPouchBuy;
+                                        return (
+                                          <div className="px-2 py-1 rounded-lg bg-amber-100/70 dark:bg-amber-950/60 text-[10px] font-extrabold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+                                            <span>
+                                              {lang === 'hi'
+                                                ? `1 लड़ी खरीद ₹${formatPerLadiAmount(ladiBuy)} ÷ 10 = ₹${formatPerLadiAmount(perPouchBuy)}/पाउच`
+                                                : `1 Ladi Buy ₹${formatPerLadiAmount(ladiBuy)} ÷ 10 = ₹${formatPerLadiAmount(perPouchBuy)}/Pouch`}
+                                            </span>
+                                            <span className="text-rose-600 dark:text-rose-400 font-black whitespace-nowrap">
+                                              -₹{formatPerLadiAmount(totalPouchBuyCost)}{' '}
+                                              {lang === 'hi' ? 'प्रॉफिट से घटेगा' : 'from Profit'}
+                                            </span>
+                                          </div>
+                                        );
+                                      })()}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             )}
                           </div>
 
-                          {/* Compact Customer & Payment Details */}
-                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2.5 bg-slate-50/40 dark:bg-slate-800/30">
-                            <div className="grid grid-cols-2 gap-2">
+                          {/* Customer Details + Compact Bill Date Option + Wide Customer Name + Contact + Address */}
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2 bg-slate-50/40 dark:bg-slate-800/30">
+                            {/* Compact Bill Date Row (Takes minimal space, right at top of Customer & Bill details) */}
+                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70 dark:border-slate-800">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                  {lang === 'hi' ? 'बिल की तारीख:' : 'Bill Date:'}
+                                </span>
+                                {isNotTodayDateInput(padBillDate) && (
+                                  <span className="px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[9px] font-black whitespace-nowrap">
+                                    {formatShortDisplayDate(padBillDate)}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isNotTodayDateInput(padBillDate) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPadBillDate(getTodayDateInput())}
+                                    className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 text-[10px] font-black hover:bg-emerald-200 transition whitespace-nowrap"
+                                  >
+                                    {lang === 'hi' ? 'आज (Today)' : 'Today'}
+                                  </button>
+                                )}
+                                <input
+                                  type="date"
+                                  value={padBillDate}
+                                  max={getTodayDateInput()}
+                                  onChange={(e) =>
+                                    setPadBillDate(e.target.value || getTodayDateInput())
+                                  }
+                                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500"
+                                />
+                              </div>
+                            </div>
+                            <div className="space-y-2">
+                              {/* Full-Width (Wide) Customer Name Box with Customer Icon & Dropdown showing Address under Name */}
                               <CustomerNameAutocomplete
                                 value={customerName}
                                 onChange={(val) => setCustomerName(val)}
                                 onSelectCustomer={(cust) => {
                                   setCustomerName(cust.name);
-                                  if (cust.phone && !customerPhone.trim()) {
+                                  if (cust.phone) {
                                     setCustomerPhone(cust.phone);
+                                  }
+                                  if (cust.address) {
+                                    setCustomerAddress(cust.address);
                                   }
                                 }}
                                 placeholder={
                                   isOldPadBill
                                     ? lang === 'hi'
-                                      ? 'ग्राहक नाम (ज़रूरी) *'
-                                      : 'Customer Name *'
+                                      ? 'ग्राहक का नाम (ज़रूरी) *'
+                                      : 'Customer Name (Required) *'
                                     : lang === 'hi'
-                                    ? 'ग्राहक नाम (Optional)'
-                                    : 'Customer Name'
+                                    ? 'ग्राहक का नाम लिखें या खोजें (Customer Name)'
+                                    : 'Search or Enter Customer Name'
                                 }
                                 lang={lang}
                                 bills={bills}
-                                inputClassName="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-6 py-1.5 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                                iconClassName="w-4 h-4 text-emerald-600 dark:text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                                inputClassName="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-6 py-2 text-xs font-bold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
                               />
-                              <div className="relative">
-                                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                                <input
-                                  type="tel"
-                                  placeholder={lang === 'hi' ? 'मोबाइल नंबर' : 'Phone Number'}
-                                  value={customerPhone}
-                                  onChange={(e) => setCustomerPhone(e.target.value)}
-                                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-2 py-1.5 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
-                                />
+
+                              {/* Contact Number Box (with Contact/Phone Icon) & Customer Address Box (with Location Icon) */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div className="relative">
+                                  <Phone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="tel"
+                                    placeholder={
+                                      lang === 'hi'
+                                        ? 'मोबाइल / कॉन्टैक्ट नंबर'
+                                        : 'Contact / Phone Number'
+                                    }
+                                    value={customerPhone}
+                                    onChange={(e) => setCustomerPhone(e.target.value)}
+                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-2.5 py-2 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                                  />
+                                </div>
+
+                                <div className="relative">
+                                  <MapPin className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    placeholder={
+                                      lang === 'hi'
+                                        ? 'ग्राहक का पता (Address)'
+                                        : 'Customer Address / Location'
+                                    }
+                                    value={customerAddress}
+                                    onChange={(e) => setCustomerAddress(e.target.value)}
+                                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-2.5 py-2 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+                                  />
+                                </div>
                               </div>
                             </div>
 
@@ -5168,7 +5892,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               </div>
                             </div>
 
-                            {/* Step 2: Quick Target Ladi Size (e.g. 12 Ladi Box, 20 Ladi Box, 24 Ladi Box) + Box Name */}
+                            {/* Step 2: Quick Target Ladi Size (12L, 20L, 24L, All + Custom Ladi Input) + Box Name */}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                               <div>
                                 <label className="text-[11px] font-black text-slate-700 dark:text-slate-200 block mb-1">
@@ -5190,8 +5914,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               <div>
                                 <label className="text-[11px] font-black text-slate-700 dark:text-slate-200 block mb-1">
                                   {lang === 'hi'
-                                    ? 'कितनी लड़ी का बॉक्स बनाना है?'
-                                    : 'Target Ladi in Box:'}
+                                    ? 'कितनी लड़ी का बॉक्स बनाना है? (कस्टम या बटन):'
+                                    : 'Target Ladi in Box (Preset or Custom):'}
                                 </label>
                                 <div className="flex items-center gap-1 flex-wrap">
                                   {[12, 20, 24, 30].map((presetSize) => (
@@ -5225,6 +5949,42 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                         : `All (${totalAvailableInFilter}L)`}
                                     </button>
                                   )}
+
+                                  {/* Custom Target Ladi Input so user can build a box of ANY custom Ladi count */}
+                                  <div className="flex items-center gap-1 bg-violet-50 dark:bg-slate-800 border border-violet-300 dark:border-violet-700 rounded-lg px-1.5 py-0.5">
+                                    <span className="text-[9px] font-extrabold text-violet-700 dark:text-violet-300 whitespace-nowrap">
+                                      {lang === 'hi' ? 'कस्टम:' : 'Custom:'}
+                                    </span>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      max={Math.max(1, totalAvailableInFilter)}
+                                      value={mixBoxTargetSizeInput}
+                                      placeholder={lang === 'hi' ? 'लड़ी' : 'Ladi'}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        setMixBoxTargetSizeInput(raw);
+                                        const parsed = parseInt(raw);
+                                        if (!isNaN(parsed) && parsed > 0) {
+                                          const nextAlloc = computeAutoAllocationsForCategory(
+                                            mixBoxCategoryFilter,
+                                            parsed,
+                                            editingMixBoxId
+                                          );
+                                          setMixBoxAllocations(nextAlloc);
+                                          if (!isMixBoxRateManuallyEdited) {
+                                            setMixBoxCustomRateInput(
+                                              String(computeAllocationsDefaultSum(nextAlloc))
+                                            );
+                                          }
+                                        }
+                                      }}
+                                      className="w-11 text-center font-black text-xs bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-700 rounded px-1 py-0.5 text-violet-900 dark:text-violet-100 focus:outline-none"
+                                    />
+                                    <span className="text-[9px] font-black text-violet-600 dark:text-violet-400">
+                                      L
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
                             </div>
@@ -5329,15 +6089,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                               </div>
                             </div>
 
-                            {/* Step 4: Box Scheme Free Ladi (e.g., 20 Ladi Mix Box par +1 Ladi Free) */}
+                            {/* Step 4: Box Scheme Free Ladi & Free Pouch (e.g., 20 Ladi Mix Box par +1 Ladi Free or +5 Pouch Free) */}
                             <div className="rounded-xl border border-orange-200 dark:border-orange-800/70 bg-orange-50/60 dark:bg-orange-950/25 p-2.5 space-y-2">
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-[11px] font-black text-orange-900 dark:text-orange-200 flex items-center gap-1">
                                   <Gift className="w-3.5 h-3.5 text-orange-600" />
                                   <span>
                                     {lang === 'hi'
-                                      ? '4. इस बॉक्स पर स्कीम / फ्री लड़ी:'
-                                      : '4. Scheme Free Ladi on this Box:'}
+                                      ? '4. इस बॉक्स पर फ्री लड़ी / फ्री पाउच:'
+                                      : '4. Scheme Free Ladi / Pouch on Box:'}
                                   </span>
                                 </span>
                                 <div className="flex items-center gap-1">
@@ -5354,32 +6114,94 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     >
                                       {fCount === 0
                                         ? lang === 'hi'
-                                          ? 'कोई नहीं (0)'
-                                          : 'None (0)'
-                                        : `+${fCount} Free`}
+                                          ? '0 लड़ी'
+                                          : '0 Ladi'
+                                        : `+${fCount} Ladi`}
                                     </button>
                                   ))}
                                 </div>
                               </div>
 
-                              {mixBoxFreeQtyInput > 0 && !isOldPadBill && (
-                                <div className="flex items-center justify-between gap-2 pt-1 border-t border-orange-200/60 dark:border-orange-800/50">
-                                  <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                    {lang === 'hi'
-                                      ? 'फ्री लड़ी किस स्टॉक से काटें:'
-                                      : 'Deduct free stock from:'}
-                                  </span>
-                                  <select
-                                    value={mixBoxFreeProductIdInput}
-                                    onChange={(e) => setMixBoxFreeProductIdInput(e.target.value)}
-                                    className="bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900 dark:text-white max-w-[180px]"
-                                  >
-                                    {cart.map((c) => (
-                                      <option key={c.productId} value={c.productId}>
-                                        {c.productName}
-                                      </option>
-                                    ))}
-                                  </select>
+                              {/* Free Pouch selector inside Mix Box Modal (1 Ladi = 10 Pouches) */}
+                              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-orange-200/60 dark:border-orange-800/50">
+                                <span className="text-[10px] font-extrabold text-amber-900 dark:text-amber-300">
+                                  {lang === 'hi'
+                                    ? 'फ्री ₹10 नमकीन पाउच (1 लड़ी = 10 पाउच):'
+                                    : 'Free ₹10 Pouches (1 Ladi = 10 Pouches):'}
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  {[0, 1, 2, 5].map((pCount) => (
+                                    <button
+                                      key={pCount}
+                                      type="button"
+                                      onClick={() => setMixBoxFreePouchQtyInput(pCount)}
+                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${
+                                        mixBoxFreePouchQtyInput === pCount
+                                          ? 'bg-amber-600 text-white border-amber-600'
+                                          : 'bg-white dark:bg-slate-900 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                                      }`}
+                                    >
+                                      {pCount === 0
+                                        ? lang === 'hi'
+                                          ? '0 पाउच'
+                                          : '0 Pouch'
+                                        : `+${pCount} Pouch`}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {(mixBoxFreeQtyInput > 0 || mixBoxFreePouchQtyInput > 0) && (
+                                <div className="pt-1.5 border-t border-orange-200/60 dark:border-orange-800/50 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                      {lang === 'hi'
+                                        ? 'फ्री आइटम किस प्रोडक्ट से:'
+                                        : 'Free item product:'}
+                                    </span>
+                                    <select
+                                      value={mixBoxFreeProductIdInput}
+                                      onChange={(e) => setMixBoxFreeProductIdInput(e.target.value)}
+                                      className="bg-white dark:bg-slate-900 border border-orange-300 dark:border-orange-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-900 dark:text-white max-w-[180px]"
+                                    >
+                                      {cart.map((c) => (
+                                        <option key={c.productId} value={c.productId}>
+                                          {c.productName}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  {(() => {
+                                    const targetId =
+                                      mixBoxFreeProductIdInput || cart[0]?.productId;
+                                    const targetProd = products.find((p) => p.id === targetId);
+                                    const ladiBuy = resolveProductBuyPricePerLadi(
+                                      targetProd,
+                                      cart.find((c) => c.productId === targetId)?.packSize
+                                    );
+                                    const perPouchBuy = ladiBuy / POUCHES_PER_LADI;
+                                    const freeLadiCost = mixBoxFreeQtyInput * ladiBuy;
+                                    const freePouchCost = mixBoxFreePouchQtyInput * perPouchBuy;
+                                    const totalBoxFreeCost = freeLadiCost + freePouchCost;
+                                    return (
+                                      <div className="px-2 py-1 rounded-lg bg-orange-100/80 dark:bg-orange-950/60 text-[10px] font-extrabold text-orange-900 dark:text-orange-200 flex items-center justify-between gap-2">
+                                        <span>
+                                          {mixBoxFreeQtyInput > 0 &&
+                                            `${mixBoxFreeQtyInput}L × ₹${formatPerLadiAmount(ladiBuy)}`}
+                                          {mixBoxFreeQtyInput > 0 &&
+                                            mixBoxFreePouchQtyInput > 0 &&
+                                            ' + '}
+                                          {mixBoxFreePouchQtyInput > 0 &&
+                                            `${mixBoxFreePouchQtyInput}P × ₹${formatPerLadiAmount(perPouchBuy)}`}
+                                        </span>
+                                        <span className="text-rose-600 dark:text-rose-400 font-black whitespace-nowrap">
+                                          -₹{formatPerLadiAmount(totalBoxFreeCost)}{' '}
+                                          {lang === 'hi' ? 'प्रॉफिट से घटेगा' : 'from Profit'}
+                                        </span>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               )}
                             </div>
@@ -5454,6 +6276,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   )
                                   {mixBoxFreeQtyInput > 0
                                     ? ` [+${mixBoxFreeQtyInput} Ladi Free]`
+                                    : ''}
+                                  {mixBoxFreePouchQtyInput > 0
+                                    ? ` [+${mixBoxFreePouchQtyInput} Pouch Free]`
                                     : ''}
                                 </p>
                                 {remainingLooseInFilter > 0 && (

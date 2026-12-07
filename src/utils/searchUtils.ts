@@ -33,6 +33,7 @@ export function matchesSpaceInsensitive(
 export interface CustomerSuggestionItem {
   name: string;
   phone?: string;
+  address?: string;
   totalDue: number;
   billsCount: number;
   lastActiveAt: string;
@@ -61,6 +62,7 @@ export function buildCustomerDirectory(
     map.set(normKey, {
       name: cleanName,
       phone: c.phone?.trim() || undefined,
+      address: c.address?.trim() || undefined,
       totalDue: 0,
       billsCount: 0,
       lastActiveAt: c.updatedAt || c.createdAt || new Date(0).toISOString(),
@@ -77,17 +79,21 @@ export function buildCustomerDirectory(
     const existing = map.get(normKey) || {
       name: cleanName,
       phone: b.customerPhone?.trim() || undefined,
+      address: b.customerAddress?.trim() || undefined,
       totalDue: 0,
       billsCount: 0,
       lastActiveAt: b.createdAt,
     };
 
-    // Keep the most complete display name & phone
+    // Keep the most complete display name, phone & address
     if (cleanName.length > existing.name.length) {
       existing.name = cleanName;
     }
     if (!existing.phone && b.customerPhone?.trim()) {
       existing.phone = b.customerPhone.trim();
+    }
+    if (!existing.address && b.customerAddress?.trim()) {
+      existing.address = b.customerAddress.trim();
     }
 
     existing.billsCount += 1;
@@ -126,7 +132,7 @@ export function filterCustomerSuggestions(
   }
 
   const matched = directory.filter((c) =>
-    matchesSpaceInsensitive(cleanQuery, c.name, c.phone)
+    matchesSpaceInsensitive(cleanQuery, c.name, c.phone, c.address)
   );
 
   matched.sort((a, b) => {

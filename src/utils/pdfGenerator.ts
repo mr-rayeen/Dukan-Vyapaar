@@ -246,7 +246,7 @@ function renderInvoiceBlock(
   doc.setTextColor(51, 65, 85); // Slate 700
   doc.text('#', colIndex, y);
   doc.text('Item Description', colDesc, y);
-  doc.text('Pack Size', colPack, y);
+  doc.text('Rate / Pack', colPack, y);
   doc.text('Quantity', colQty, y);
   doc.text('Amount', colAmt, y, { align: 'right' });
   y += isHalfPage ? 1.5 : 2;
@@ -256,7 +256,7 @@ function renderInvoiceBlock(
   doc.line(leftX, y, rightX, y);
   y += isHalfPage ? 3.8 : 5;
 
-  // 6. Items Table Rows (Consolidated Mix Boxes + Remaining Loose Items)
+  // 6. Items Table Rows (Consolidated Mix Boxes + Same-Rate Grouped Ladi Items + Loose Items)
   const displayRows = getBillInvoiceDisplayRows(bill);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(isHalfPage ? 7 : 8);
@@ -269,22 +269,26 @@ function renderInvoiceBlock(
     totalBoxes += row.cartonQty;
     totalQtySummaryLadi += row.totalPhysicalLadi;
 
+    const isBoldRow = row.isMixBox || Boolean(row.isSameRateGroup);
+
     // Column #
-    doc.setFont('helvetica', row.isMixBox ? 'bold' : 'normal');
+    doc.setFont('helvetica', isBoldRow ? 'bold' : 'normal');
     doc.text(`${idx + 1}`, colIndex, y);
 
-    // Pack Size
+    // Rate / Pack Size
     doc.setFont('helvetica', 'normal');
     doc.text(row.packSizeText, colPack, y);
 
     // Quantity
-    doc.setFont('helvetica', row.isMixBox ? 'bold' : 'normal');
+    doc.setFont('helvetica', isBoldRow ? 'bold' : 'normal');
     doc.text(row.qtyText, colQty, y);
 
     // Amount
     doc.text(`Rs. ${row.amount.toFixed(2)}`, colAmt, y, { align: 'right' });
 
-    // Item Description: for Mix Box, show "1 BOX NAMKEEN MIX (ItemA 5, ItemB 5...)" wrapped neatly so no bracketed item is cut off
+    // Item Description:
+    // - Mix Box: "1 BOX NAMKEEN MIX (ItemA 5, ItemB 5...)"
+    // - Same-Rate Grouped Ladi: "3 - 1-Aloo Bhujia, 2-Moong Dal"
     if (row.isMixBox && row.bracketBreakdown) {
       const cleanShort = sanitizePdfText(row.shortTitle, '1 Box Mix').toUpperCase();
       const cleanBreakdown = sanitizePdfText(row.bracketBreakdown, '');
@@ -303,6 +307,25 @@ function renderInvoiceBlock(
           doc.setTextColor(51, 65, 85);
           doc.text(lineStr, colDesc, y);
         }
+      });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(isHalfPage ? 7 : 8);
+      doc.setTextColor(15, 23, 42);
+    } else if (row.isSameRateGroup) {
+      const cleanGroupTitle = sanitizePdfText(row.title, 'ITEMS');
+      const wrappedLines: string[] = doc.splitTextToSize(cleanGroupTitle, 90);
+      wrappedLines.forEach((lineStr, lineIdx) => {
+        if (lineIdx === 0) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(isHalfPage ? 7 : 8);
+          doc.setTextColor(15, 23, 42);
+        } else {
+          y += isHalfPage ? 3.2 : 4.0;
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(isHalfPage ? 6.6 : 7.5);
+          doc.setTextColor(30, 41, 59);
+        }
+        doc.text(lineStr, colDesc, y);
       });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(isHalfPage ? 7 : 8);
@@ -334,6 +357,27 @@ function renderInvoiceBlock(
     doc.text(schemeDesc, colDesc, y);
     doc.text('Scheme Offer', colPack, y);
     doc.text(`+${schemeFree} Ladi FREE`, colQty, y);
+    doc.text('FREE (Rs. 0)', colAmt, y, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(15, 23, 42);
+    y += isHalfPage ? 4.2 : 5.5;
+  }
+
+  if ((bill.cartSchemeFreePouchQty || 0) > 0) {
+    const schemeFreePouch = bill.cartSchemeFreePouchQty || 0;
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(194, 65, 12); // Orange 700
+    doc.text('*', colIndex, y);
+    const cleanPouchProd = sanitizePdfText(
+      bill.cartSchemeFreePouchProductName || bill.cartSchemeFreeProductName,
+      ''
+    );
+    const pouchDesc = cleanPouchProd
+      ? `SCHEME FREE POUCH (${cleanPouchProd.toUpperCase()})`
+      : 'SCHEME FREE POUCH (Rs.10 NAMKEEN)';
+    doc.text(pouchDesc, colDesc, y);
+    doc.text('1 Ladi = 10 Pouch', colPack, y);
+    doc.text(`+${schemeFreePouch} Pouch FREE`, colQty, y);
     doc.text('FREE (Rs. 0)', colAmt, y, { align: 'right' });
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);

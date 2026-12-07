@@ -1,13 +1,18 @@
 import { Bill, Expense, Product } from '../types';
 import { getPackedLadiByProductMap } from './mixBoxUtils';
 
+export const POUCHES_PER_LADI = 10; // ₹10 Namkeen: 1 Ladi = 10 Pouches
+
 export interface BillProfitComponentBreakdown {
   productId: string;
   productName: string;
   ladiQty: number;
+  pouchQty?: number;
   isFreeScheme?: boolean;
+  isFreePouchScheme?: boolean;
   sellPricePerLadi: number;
   buyPricePerLadi: number;
+  buyPricePerPouch?: number;
   profitPerLadi: number;
   totalSellAmount: number;
   totalBuyCost: number;
@@ -17,18 +22,24 @@ export interface BillProfitComponentBreakdown {
 export interface BillProfitLineBreakdown {
   id: string;
   isMixBox: boolean;
+  isFreeSchemeLine?: boolean;
+  isFreePouchLine?: boolean;
   title: string;
   subtitle?: string;
   qtyText: string;
   boxQty: number;
   packedLadiQty: number;
   freeLadiQty: number;
+  freePouchQty?: number;
   totalLadiQty: number;
   totalSellAmount: number;
   totalBuyCost: number;
+  freeLadiBuyCost?: number;
+  profitBeforeFreeLadi?: number;
   totalProfit: number;
   sellPricePerLadi: number;
   buyPricePerLadi: number;
+  buyPricePerPouch?: number;
   profitPerLadi: number;
   isCustomPrice?: boolean;
   originalAmount?: number;
@@ -45,11 +56,16 @@ export interface BillProfitSummary {
   isUdharPaid: boolean;
   isOldPadBill?: boolean;
   totalLadiSold: number;
+  totalFreeLadi: number;
+  totalFreePouch: number;
+  totalPhysicalLadi: number;
   totalBoxesSold: number;
   subtotalSaleAmount: number;
   discountAmount: number;
   totalSaleAmount: number;
   totalBuyCost: number;
+  totalFreeLadiBuyCost: number;
+  profitBeforeFreeLadi: number;
   totalProfit: number;
   avgSellPricePerLadi: number;
   avgBuyPricePerLadi: number;
@@ -120,10 +136,11 @@ export function resolveProductBuyPricePerLadi(
 /**
  * Authoritative Bill Profit Breakdown calculator used across Dashboard, Profit Section, and Reports.
  * Always computes profit from the actual custom sale price (whether Mix Box custom price, custom box price, or custom single ladi price)
- * minus the product's per-ladi buy price:
- *   Sell Price / Ladi = Custom Box or Line Sale Price ÷ Total Ladi
+ * minus the product's per-ladi buy price, AND subtracts the buy price of any Free Scheme Ladi OR Free Scheme Pouches (₹10 Namkeen: 1 Ladi = 10 Pouches):
+ *   Sell Price / Ladi = Custom Box or Line Sale Price ÷ Total Billed Ladi
  *   Profit / Ladi = Sell Price / Ladi − Buy Price / Ladi
- *   Line Profit = Total Ladi × Profit / Ladi (= Custom Sale Price − Total Buy Cost)
+ *   Buy Price / Pouch = Buy Price / Ladi ÷ 10
+ *   Final Profit = (Billed Ladi Profit) − (Free LadiQty × Free Ladi Buy Price) − (Free PouchQty × Free Pouch Buy Price)
  */
 export function calculateBillProfitBreakdown(
   bill: Bill,
@@ -155,25 +172,29 @@ export function calculateBillProfitBreakdown(
 
   const lines: BillProfitLineBreakdown[] = [];
   let totalLadiSold = 0;
+  let totalFreeLadi = 0;
+  let totalFreePouch = 0;
   let totalBoxesSold = 0;
   let subtotalSaleAmount = 0;
   let totalBuyCost = 0;
+  let totalFreeLadiBuyCost = 0;
 
   const validMixBoxes = (bill.mixBoxes || []).filter(
     (b) => b.totalPackedLadi > 0 && b.items && b.items.length > 0
   );
 
-  // 1. Process Mix Boxes (Custom Box Price ÷ Ladi in Box)
+  // 1. Process Mix Boxes (Custom Box Price ÷ Ladi in Box, minus any Free Ladi or Free Pouch Buy Cost on the box)
   validMixBoxes.forEach((box) => {
     const packedLadi = box.totalPackedLadi;
     const freeLadi = box.freeLadiQty || 0;
+    const freePouch = box.freePouchQty || 0;
     const boxCount = Math.max(1, box.boxQty || 1);
     const boxSaleAmount = Number(box.customBoxAmount) || 0;
     const divisorLadi = packedLadi > 0 ? packedLadi : 1;
     const sellPricePerLadi = boxSaleAmount / divisorLadi;
 
     const components: BillProfitComponentBreakdown[] = [];
-    let boxBuyCost = 0;
+    let packedBuyCost = 0;
 
     box.items.forEach((comp) => {
       if (comp.pieceQty <= 0) return;
@@ -188,7 +209,7 @@ export function calculateBillProfitBreakdown(
       const compBuy = comp.pieceQty * buyPerLadi;
       const compProfit = compSell - compBuy;
 
-      boxBuyCost += compBuy;
+      packedBuyCost += compBuy;
       components.push({
         productId: comp.productId,
         productName: comp.productName,
@@ -203,9 +224,66 @@ export function calculateBillProfitBreakdown(
       });
     });
 
-    const boxProfit = boxSaleAmount - boxBuyCost;
-    const avgBuyPerLadi = divisorLadi > 0 ? boxBuyCost / divisorLadi : 0;
+    const avgBuyPerLadi = divisorLadi > 0 ? packedBuyCost / divisorLadi : 0;
     const avgProfitPerLadi = sellPricePerLadi - avgBuyPerLadi;
+
+    // Deduct Buy Cost of any Free Scheme Ladi OR Free Scheme Pouches attached to this Mix Box
+    let boxFreeBuyCost = 0;
+    if (freeLadi > 0 || freePouch > 0) {
+      const freeProdId = box.freeProductId || box.items[0]?.productId;
+      const freeProdName = box.freeProductName || box.items[0]?.productName || 'Free Scheme Item';
+      const freeProd = findProd(freeProdId, freeProdName);
+      const resolvedFreeBuy = freeProd
+        ? resolveProductBuyPricePerLadi(
+            freeProd,
+            freeProd.packSize || packedLadi || 21,
+            sellPricePerLadi
+          )
+        : avgBuyPerLadi;
+      const freeBuyPerLadi = resolvedFreeBuy > 0 ? resolvedFreeBuy : avgBuyPerLadi;
+
+      if (freeLadi > 0) {
+        const ladiCost = freeLadi * freeBuyPerLadi;
+        boxFreeBuyCost += ladiCost;
+        components.push({
+          productId: freeProdId || 'mixbox-free-ladi',
+          productName: `${freeProd?.name || freeProdName} (Free Scheme Ladi)`,
+          ladiQty: freeLadi,
+          isFreeScheme: true,
+          sellPricePerLadi: 0,
+          buyPricePerLadi: freeBuyPerLadi,
+          profitPerLadi: -freeBuyPerLadi,
+          totalSellAmount: 0,
+          totalBuyCost: ladiCost,
+          totalProfit: -ladiCost,
+        });
+      }
+
+      if (freePouch > 0) {
+        const freeBuyPerPouch = freeBuyPerLadi / POUCHES_PER_LADI;
+        const pouchCost = freePouch * freeBuyPerPouch;
+        boxFreeBuyCost += pouchCost;
+        components.push({
+          productId: freeProdId ? `${freeProdId}-pouch` : 'mixbox-free-pouch',
+          productName: `${freeProd?.name || freeProdName} (+${freePouch} Free Pouch • 1 Ladi = 10 Pouch)`,
+          ladiQty: Number((freePouch / POUCHES_PER_LADI).toFixed(2)),
+          pouchQty: freePouch,
+          isFreeScheme: true,
+          isFreePouchScheme: true,
+          sellPricePerLadi: 0,
+          buyPricePerLadi: freeBuyPerLadi,
+          buyPricePerPouch: freeBuyPerPouch,
+          profitPerLadi: -freeBuyPerLadi,
+          totalSellAmount: 0,
+          totalBuyCost: pouchCost,
+          totalProfit: -pouchCost,
+        });
+      }
+    }
+
+    const boxTotalBuyCost = packedBuyCost + boxFreeBuyCost;
+    const profitBeforeFree = boxSaleAmount - packedBuyCost;
+    const boxProfit = boxSaleAmount - boxTotalBuyCost;
 
     const cleanBoxName = box.boxName.trim();
     const prefixHasBox = /^\d+\s*box/i.test(cleanBoxName);
@@ -217,7 +295,10 @@ export function calculateBillProfitBreakdown(
 
     let qtyText = `${boxCount} Box (${packedLadi} Ladi)`;
     if (freeLadi > 0) {
-      qtyText += ` + ${freeLadi} Free`;
+      qtyText += ` + ${freeLadi} Free Ladi`;
+    }
+    if (freePouch > 0) {
+      qtyText += ` + ${freePouch} Free Pouch`;
     }
 
     lines.push({
@@ -229,9 +310,12 @@ export function calculateBillProfitBreakdown(
       boxQty: boxCount,
       packedLadiQty: packedLadi,
       freeLadiQty: freeLadi,
-      totalLadiQty: packedLadi,
+      freePouchQty: freePouch,
+      totalLadiQty: packedLadi + freeLadi,
       totalSellAmount: boxSaleAmount,
-      totalBuyCost: boxBuyCost,
+      totalBuyCost: boxTotalBuyCost,
+      freeLadiBuyCost: boxFreeBuyCost,
+      profitBeforeFreeLadi: profitBeforeFree,
       totalProfit: boxProfit,
       sellPricePerLadi,
       buyPricePerLadi: avgBuyPerLadi,
@@ -242,12 +326,15 @@ export function calculateBillProfitBreakdown(
     });
 
     totalLadiSold += packedLadi;
+    totalFreeLadi += freeLadi;
+    totalFreePouch += freePouch;
     totalBoxesSold += boxCount;
     subtotalSaleAmount += boxSaleAmount;
-    totalBuyCost += boxBuyCost;
+    totalBuyCost += boxTotalBuyCost;
+    totalFreeLadiBuyCost += boxFreeBuyCost;
   });
 
-  // 2. Process Remaining Unpacked / Regular Items (Packs or Single Ladi with Default or Custom Price)
+  // 2. Process Remaining Unpacked / Regular Items (Packs or Single Ladi with Default or Custom Price + Item Free Ladi)
   const packedMap = getPackedLadiByProductMap(validMixBoxes);
 
   bill.items.forEach((item) => {
@@ -281,8 +368,13 @@ export function calculateBillProfitBreakdown(
       }
     }
 
-    const effectiveLadiCount = remainingBilledLadi > 0 ? remainingBilledLadi : freeLadi;
     const sellPricePerLadi = remainingBilledLadi > 0 ? remAmount / remainingBilledLadi : 0;
+    const refSellForBuyLookup =
+      sellPricePerLadi > 0
+        ? sellPricePerLadi
+        : totalLadiSold > 0
+        ? subtotalSaleAmount / totalLadiSold
+        : item.piecePrice;
 
     const prod = findProd(item.productId, item.productName);
     let buyPricePerLadi = 0;
@@ -290,11 +382,14 @@ export function calculateBillProfitBreakdown(
     if (item.productId === 'old-pad-bill-item' && !prod) {
       buyPricePerLadi = sellPricePerLadi;
     } else if (prod) {
-      buyPricePerLadi = resolveProductBuyPricePerLadi(prod, packSize, sellPricePerLadi);
+      buyPricePerLadi = resolveProductBuyPricePerLadi(prod, packSize, refSellForBuyLookup);
     }
 
-    const profitPerLadi = sellPricePerLadi - buyPricePerLadi;
-    const lineBuyCost = remainingBilledLadi * buyPricePerLadi;
+    const profitPerLadi = remainingBilledLadi > 0 ? sellPricePerLadi - buyPricePerLadi : -buyPricePerLadi;
+    const billedBuyCost = remainingBilledLadi * buyPricePerLadi;
+    const itemFreeBuyCost = freeLadi * buyPricePerLadi;
+    const lineBuyCost = billedBuyCost + itemFreeBuyCost;
+    const profitBeforeFree = remAmount - billedBuyCost;
     const lineProfit = remAmount - lineBuyCost;
 
     let qtyText = '';
@@ -302,11 +397,13 @@ export function calculateBillProfitBreakdown(
       qtyText = `${remCartonQty} Box + ${remPieceQty} Ladi (${remainingBilledLadi} Ladi)`;
     } else if (remCartonQty > 0) {
       qtyText = `${remCartonQty} Box (${remainingBilledLadi} Ladi)`;
-    } else {
+    } else if (remPieceQty > 0) {
       qtyText = `${remPieceQty} Ladi`;
+    } else {
+      qtyText = `0 Billed Ladi`;
     }
     if (freeLadi > 0) {
-      qtyText += ` + ${freeLadi} Free`;
+      qtyText += ` + ${freeLadi} Free Ladi`;
     }
 
     const defaultExpectedAmount = prod
@@ -314,6 +411,36 @@ export function calculateBillProfitBreakdown(
       : remAmount;
     const isCustomPrice =
       prod !== undefined && Math.abs(remAmount - defaultExpectedAmount) > 0.01;
+
+    const itemComponents: BillProfitComponentBreakdown[] = [];
+    if (remainingBilledLadi > 0) {
+      itemComponents.push({
+        productId: item.productId,
+        productName: item.productName,
+        ladiQty: remainingBilledLadi,
+        isFreeScheme: false,
+        sellPricePerLadi,
+        buyPricePerLadi,
+        profitPerLadi: sellPricePerLadi - buyPricePerLadi,
+        totalSellAmount: remAmount,
+        totalBuyCost: billedBuyCost,
+        totalProfit: profitBeforeFree,
+      });
+    }
+    if (freeLadi > 0) {
+      itemComponents.push({
+        productId: `${item.productId}-free`,
+        productName: `${item.productName} (Free Scheme Ladi)`,
+        ladiQty: freeLadi,
+        isFreeScheme: true,
+        sellPricePerLadi: 0,
+        buyPricePerLadi,
+        profitPerLadi: -buyPricePerLadi,
+        totalSellAmount: 0,
+        totalBuyCost: itemFreeBuyCost,
+        totalProfit: -itemFreeBuyCost,
+      });
+    }
 
     lines.push({
       id: `${bill.id}-${item.productId}`,
@@ -325,43 +452,192 @@ export function calculateBillProfitBreakdown(
       boxQty: remCartonQty,
       packedLadiQty: remainingBilledLadi,
       freeLadiQty: freeLadi,
-      totalLadiQty: effectiveLadiCount,
+      totalLadiQty: remainingBilledLadi + freeLadi,
       totalSellAmount: remAmount,
       totalBuyCost: lineBuyCost,
+      freeLadiBuyCost: itemFreeBuyCost,
+      profitBeforeFreeLadi: profitBeforeFree,
       totalProfit: lineProfit,
       sellPricePerLadi,
       buyPricePerLadi,
       profitPerLadi,
       isCustomPrice,
       originalAmount: defaultExpectedAmount,
+      components: itemComponents,
+    });
+
+    totalLadiSold += remainingBilledLadi;
+    totalFreeLadi += freeLadi;
+    totalBoxesSold += remCartonQty;
+    subtotalSaleAmount += remAmount;
+    totalBuyCost += lineBuyCost;
+    totalFreeLadiBuyCost += itemFreeBuyCost;
+  });
+
+  // 3. Process Whole-Cart Scheme Free Ladi (bill.cartSchemeFreeQty > 0)
+  // Deducts the buy price of the free ladi given at the cart level from total profit!
+  const cartFreeQty = Number(bill.cartSchemeFreeQty) || 0;
+  if (cartFreeQty > 0) {
+    const freeProdId =
+      bill.cartSchemeFreeProductId ||
+      bill.items[0]?.productId ||
+      validMixBoxes[0]?.items[0]?.productId;
+    const freeProdName =
+      bill.cartSchemeFreeProductName ||
+      bill.items[0]?.productName ||
+      validMixBoxes[0]?.items[0]?.productName ||
+      'Scheme Free Ladi';
+    const freeProd = findProd(freeProdId, freeProdName);
+
+    const currentAvgSellPerLadi =
+      totalLadiSold > 0 ? subtotalSaleAmount / totalLadiSold : undefined;
+    const currentAvgBuyPerLadi =
+      totalLadiSold > 0 ? (totalBuyCost - totalFreeLadiBuyCost) / totalLadiSold : 0;
+
+    const resolvedFreeBuy = freeProd
+      ? resolveProductBuyPricePerLadi(
+          freeProd,
+          freeProd.packSize || bill.items[0]?.packSize || 21,
+          currentAvgSellPerLadi
+        )
+      : currentAvgBuyPerLadi;
+
+    const freeBuyPerLadi = resolvedFreeBuy > 0 ? resolvedFreeBuy : currentAvgBuyPerLadi;
+    const cartFreeBuyCost = cartFreeQty * freeBuyPerLadi;
+
+    lines.push({
+      id: `${bill.id}-cart-scheme-free`,
+      isMixBox: false,
+      isFreeSchemeLine: true,
+      title: `${freeProd?.name || freeProdName} (Free Scheme Ladi)`,
+      subtitle: 'Cart Scheme Offer — Free Ladi Buy Cost Deducted',
+      qtyText: `+${cartFreeQty} Ladi FREE`,
+      boxQty: 0,
+      packedLadiQty: 0,
+      freeLadiQty: cartFreeQty,
+      totalLadiQty: cartFreeQty,
+      totalSellAmount: 0,
+      totalBuyCost: cartFreeBuyCost,
+      freeLadiBuyCost: cartFreeBuyCost,
+      profitBeforeFreeLadi: 0,
+      totalProfit: -cartFreeBuyCost,
+      sellPricePerLadi: 0,
+      buyPricePerLadi: freeBuyPerLadi,
+      profitPerLadi: -freeBuyPerLadi,
+      isCustomPrice: false,
+      originalAmount: 0,
       components: [
         {
-          productId: item.productId,
-          productName: item.productName,
-          ladiQty: remainingBilledLadi,
-          isFreeScheme: false,
-          sellPricePerLadi,
-          buyPricePerLadi,
-          profitPerLadi,
-          totalSellAmount: remAmount,
-          totalBuyCost: lineBuyCost,
-          totalProfit: lineProfit,
+          productId: freeProdId || 'cart-scheme-free',
+          productName: `${freeProd?.name || freeProdName} (Free Scheme Ladi)`,
+          ladiQty: cartFreeQty,
+          isFreeScheme: true,
+          sellPricePerLadi: 0,
+          buyPricePerLadi: freeBuyPerLadi,
+          profitPerLadi: -freeBuyPerLadi,
+          totalSellAmount: 0,
+          totalBuyCost: cartFreeBuyCost,
+          totalProfit: -cartFreeBuyCost,
         },
       ],
     });
 
-    totalLadiSold += remainingBilledLadi;
-    totalBoxesSold += remCartonQty;
-    subtotalSaleAmount += remAmount;
-    totalBuyCost += lineBuyCost;
-  });
+    totalFreeLadi += cartFreeQty;
+    totalBuyCost += cartFreeBuyCost;
+    totalFreeLadiBuyCost += cartFreeBuyCost;
+  }
+
+  // 4. Process Whole-Cart Scheme Free Pouches (₹10 Namkeen: 1 Ladi = 10 Pouches -> Buy Price per Pouch = Buy Price per Ladi ÷ 10)
+  // Deducts the exact buy value of free pouches given from total profit!
+  const cartFreePouchQty = Number(bill.cartSchemeFreePouchQty) || 0;
+  if (cartFreePouchQty > 0) {
+    const freePouchProdId =
+      bill.cartSchemeFreePouchProductId ||
+      bill.cartSchemeFreeProductId ||
+      bill.items[0]?.productId ||
+      validMixBoxes[0]?.items[0]?.productId;
+    const freePouchProdName =
+      bill.cartSchemeFreePouchProductName ||
+      bill.cartSchemeFreeProductName ||
+      bill.items[0]?.productName ||
+      validMixBoxes[0]?.items[0]?.productName ||
+      '₹10 Namkeen Pouch';
+    const freePouchProd = findProd(freePouchProdId, freePouchProdName);
+
+    const currentAvgSellPerLadi =
+      totalLadiSold > 0 ? subtotalSaleAmount / totalLadiSold : undefined;
+    const currentAvgBuyPerLadi =
+      totalLadiSold > 0 ? (totalBuyCost - totalFreeLadiBuyCost) / totalLadiSold : 0;
+
+    const resolvedPouchLadiBuy = freePouchProd
+      ? resolveProductBuyPricePerLadi(
+          freePouchProd,
+          freePouchProd.packSize || bill.items[0]?.packSize || 21,
+          currentAvgSellPerLadi
+        )
+      : currentAvgBuyPerLadi;
+
+    const freeBuyPerLadi = resolvedPouchLadiBuy > 0 ? resolvedPouchLadiBuy : currentAvgBuyPerLadi;
+    const freeBuyPerPouch = freeBuyPerLadi / POUCHES_PER_LADI;
+    const cartFreePouchBuyCost = cartFreePouchQty * freeBuyPerPouch;
+    const equivLadi = Number((cartFreePouchQty / POUCHES_PER_LADI).toFixed(2));
+
+    lines.push({
+      id: `${bill.id}-cart-scheme-free-pouch`,
+      isMixBox: false,
+      isFreeSchemeLine: true,
+      isFreePouchLine: true,
+      title: `${freePouchProd?.name || freePouchProdName} (Free Scheme Pouch)`,
+      subtitle: '₹10 Namkeen Scheme (1 Ladi = 10 Pouch) — Free Pouch Buy Cost Deducted',
+      qtyText: `+${cartFreePouchQty} Pouch FREE (${equivLadi} Ladi)`,
+      boxQty: 0,
+      packedLadiQty: 0,
+      freeLadiQty: equivLadi,
+      freePouchQty: cartFreePouchQty,
+      totalLadiQty: equivLadi,
+      totalSellAmount: 0,
+      totalBuyCost: cartFreePouchBuyCost,
+      freeLadiBuyCost: cartFreePouchBuyCost,
+      profitBeforeFreeLadi: 0,
+      totalProfit: -cartFreePouchBuyCost,
+      sellPricePerLadi: 0,
+      buyPricePerLadi: freeBuyPerLadi,
+      buyPricePerPouch: freeBuyPerPouch,
+      profitPerLadi: -freeBuyPerLadi,
+      isCustomPrice: false,
+      originalAmount: 0,
+      components: [
+        {
+          productId: freePouchProdId || 'cart-scheme-free-pouch',
+          productName: `${freePouchProd?.name || freePouchProdName} (+${cartFreePouchQty} Free Pouch)`,
+          ladiQty: equivLadi,
+          pouchQty: cartFreePouchQty,
+          isFreeScheme: true,
+          isFreePouchScheme: true,
+          sellPricePerLadi: 0,
+          buyPricePerLadi: freeBuyPerLadi,
+          buyPricePerPouch: freeBuyPerPouch,
+          profitPerLadi: -freeBuyPerLadi,
+          totalSellAmount: 0,
+          totalBuyCost: cartFreePouchBuyCost,
+          totalProfit: -cartFreePouchBuyCost,
+        },
+      ],
+    });
+
+    totalFreePouch += cartFreePouchQty;
+    totalBuyCost += cartFreePouchBuyCost;
+    totalFreeLadiBuyCost += cartFreePouchBuyCost;
+  }
 
   const discountAmount = Number(bill.discount) || 0;
   const totalSaleAmount = Number(bill.totalAmount) ?? Math.max(0, subtotalSaleAmount - discountAmount);
+  const profitBeforeFreeLadi = totalSaleAmount - (totalBuyCost - totalFreeLadiBuyCost);
   const totalProfit = totalSaleAmount - totalBuyCost;
 
   const avgSellPricePerLadi = totalLadiSold > 0 ? totalSaleAmount / totalLadiSold : 0;
-  const avgBuyPricePerLadi = totalLadiSold > 0 ? totalBuyCost / totalLadiSold : 0;
+  const avgBuyPricePerLadi =
+    totalLadiSold > 0 ? (totalBuyCost - totalFreeLadiBuyCost) / totalLadiSold : 0;
   const avgProfitPerLadi = avgSellPricePerLadi - avgBuyPricePerLadi;
   const marginPercent = totalSaleAmount > 0 ? (totalProfit / totalSaleAmount) * 100 : 0;
 
@@ -375,11 +651,16 @@ export function calculateBillProfitBreakdown(
     isUdharPaid: bill.isUdharPaid,
     isOldPadBill: bill.isOldPadBill,
     totalLadiSold,
+    totalFreeLadi,
+    totalFreePouch,
+    totalPhysicalLadi: totalLadiSold + totalFreeLadi,
     totalBoxesSold,
     subtotalSaleAmount,
     discountAmount,
     totalSaleAmount,
     totalBuyCost,
+    totalFreeLadiBuyCost,
+    profitBeforeFreeLadi,
     totalProfit,
     avgSellPricePerLadi,
     avgBuyPricePerLadi,

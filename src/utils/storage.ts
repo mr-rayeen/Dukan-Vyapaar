@@ -1,4 +1,5 @@
 import {
+  ActivityHistoryRecord,
   Bill,
   BillingPreset,
   CustomerRecord,
@@ -21,6 +22,7 @@ const STORAGE_KEYS = {
   PRESETS: 'dukaan_billing_presets_v1',
   CUSTOMERS: 'dukaan_customers_v1',
   PAYMENT_TRANSFERS: 'dukaan_payment_transfers_v1',
+  ACTIVITY_HISTORY: 'dukaan_activity_history_v1',
   MANUAL_DEMO_FLAG: 'dukaan_manual_demo_loaded_v1',
 };
 
@@ -1150,6 +1152,29 @@ export function saveStoredPaymentTransfers(transfers: PaymentTransferRecord[]): 
     localStorage.setItem(STORAGE_KEYS.PAYMENT_TRANSFERS, JSON.stringify(transfers));
   } catch {
     // Ignore quota failure
+  }
+}
+
+export function getStoredActivityHistory(): ActivityHistoryRecord[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ACTIVITY_HISTORY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredActivityHistory(records: ActivityHistoryRecord[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ACTIVITY_HISTORY, JSON.stringify(records));
+  } catch {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ACTIVITY_HISTORY, JSON.stringify(records.slice(0, 400)));
+    } catch {
+      // Ignore quota failure
+    }
   }
 }
 

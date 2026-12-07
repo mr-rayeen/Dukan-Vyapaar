@@ -24,7 +24,9 @@ export function formatThermalReceiptText(bill: Bill, settings: ShopSettings): st
 
   const displayRows = getBillInvoiceDisplayRows(bill);
   displayRows.forEach((row) => {
-    const itemName = row.shortTitle.substring(0, 28);
+    const itemName = row.isSameRateGroup
+      ? row.title
+      : row.shortTitle.substring(0, 28);
     let qtyStr = '';
     if (row.cartonQty > 0 && row.pieceQty > 0) {
       qtyStr = `${row.cartonQty}B+${row.pieceQty}L`;
@@ -50,6 +52,16 @@ export function formatThermalReceiptText(bill: Bill, settings: ShopSettings): st
       ? ` (${bill.cartSchemeFreeProductName.substring(0, 14)})`
       : '';
     receipt += `SCHEME FREE:      +${bill.cartSchemeFreeQty} Ladi FREE${freeProd}\n`;
+  }
+  if ((bill.cartSchemeFreePouchQty || 0) > 0) {
+    const freePouchProd = (
+      bill.cartSchemeFreePouchProductName ||
+      bill.cartSchemeFreeProductName ||
+      ''
+    ).substring(0, 14);
+    receipt += `SCHEME POUCH:     +${bill.cartSchemeFreePouchQty} Pouch FREE${
+      freePouchProd ? ` (${freePouchProd})` : ''
+    }\n`;
   }
 
   receipt += `${line}\n`;
@@ -174,6 +186,12 @@ export function formatWhatsAppBillMessage(bill: Bill, settings: ShopSettings): s
   if ((bill.cartSchemeFreeQty || 0) > 0) {
     msg += `🎁 *Cart Scheme Free:* *+${bill.cartSchemeFreeQty} Ladi FREE*${
       bill.cartSchemeFreeProductName ? ` (${bill.cartSchemeFreeProductName})` : ''
+    } — ₹0\n`;
+  }
+  if ((bill.cartSchemeFreePouchQty || 0) > 0) {
+    const pouchName = bill.cartSchemeFreePouchProductName || bill.cartSchemeFreeProductName;
+    msg += `🎁 *Scheme Free Pouch (₹10 Namkeen):* *+${bill.cartSchemeFreePouchQty} Pouch FREE*${
+      pouchName ? ` (${pouchName})` : ''
     } — ₹0\n`;
   }
 

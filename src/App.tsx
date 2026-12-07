@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ActivityHistoryRecord,
   Bill,
   Expense,
   PaymentRecord,
@@ -17,6 +18,7 @@ import {
 } from './types';
 import {
   AppBackupPayload,
+  getStoredActivityHistory,
   getStoredBills,
   getStoredExpenses,
   getStoredMovements,
@@ -26,6 +28,7 @@ import {
   getStoredSettings,
   loadAllProductImagesFromIDB,
   resetAppToDemoData,
+  saveStoredActivityHistory,
   saveStoredBills,
   saveStoredExpenses,
   saveStoredMovements,
@@ -52,6 +55,7 @@ import { ExpenseModal } from './components/expenses/ExpenseModal';
 import { MenuScreen } from './components/menu/MenuScreen';
 import { ProfileScreen } from './components/menu/ProfileScreen';
 import { LedgerScreen } from './components/menu/LedgerScreen';
+import { HistoryScreen } from './components/menu/HistoryScreen';
 import { ApkDownloadScreen } from './components/menu/ApkDownloadScreen';
 import { ToastProvider, showToast } from './components/common/ToastProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
@@ -71,11 +75,29 @@ export default function App() {
   const [paymentTransfers, setPaymentTransfers] = useState<PaymentTransferRecord[]>(() =>
     getStoredPaymentTransfers()
   );
+  const [activityHistory, setActivityHistory] = useState<ActivityHistoryRecord[]>(() =>
+    getStoredActivityHistory()
+  );
+
+  const logActivity = (
+    entry: Omit<ActivityHistoryRecord, 'id' | 'timestamp'> & { timestamp?: string }
+  ) => {
+    const newRecord: ActivityHistoryRecord = {
+      ...entry,
+      id: generateUniqueId('act'),
+      timestamp: entry.timestamp || new Date().toISOString(),
+    };
+    setActivityHistory((prev) => {
+      const updated = [newRecord, ...prev];
+      saveStoredActivityHistory(updated);
+      return updated;
+    });
+  };
 
   // UI State
   const [currentTab, setCurrentTab] = useState<TabKey>('home');
   const [activeFullPage, setActiveFullPage] = useState<
-    'menu' | 'profile' | 'ledger' | 'apk' | null
+    'menu' | 'profile' | 'ledger' | 'history' | 'apk' | null
   >(null);
   const [initialReportSubTab, setInitialReportSubTab] = useState<
     'sales' | 'graphs' | 'daily' | 'expenses' | 'profit' | 'udhar' | 'stock' | 'collections'
@@ -210,20 +232,18 @@ export default function App() {
   }, [isDesktopFrame]);
 
   const toggleDarkMode = () => {
-    setIsDarkMode((prev) => {
-      const next = !prev;
-      showToast({
-        type: 'info',
-        title: next
-          ? lang === 'hi'
-            ? 'डार्क मोड ऑन हो गया'
-            : 'Dark Mode Enabled'
-          : lang === 'hi'
-          ? 'लाइट मोड ऑन हो गया'
-          : 'Light Mode Enabled',
-        duration: 2000,
-      });
-      return next;
+    const next = !isDarkMode;
+    setIsDarkMode(next);
+    showToast({
+      type: 'info',
+      title: next
+        ? lang === 'hi'
+          ? 'डार्क मोड ऑन हो गया'
+          : 'Dark Mode Enabled'
+        : lang === 'hi'
+        ? 'लाइट मोड ऑन हो गया'
+        : 'Light Mode Enabled',
+      duration: 2000,
     });
   };
 
@@ -393,6 +413,22 @@ export default function App() {
         saveStoredExpenses(updated);
         return updated;
       });
+      logActivity({
+        category: 'expense',
+        actionType: 'expense_added',
+        title: `Shop Expense Recorded: ${newExpense.title}`,
+        titleHi: `दुकान खर्च जोड़ा गया: ${newExpense.title}`,
+        description: `Category: ${newExpense.category.toUpperCase()}${
+          newExpense.notes ? ` • ${newExpense.notes}` : ''
+        }`,
+        descriptionHi: `कैटेगरी: ${newExpense.category.toUpperCase()}${
+          newExpense.notes ? ` • ${newExpense.notes}` : ''
+        }`,
+        amount: newExpense.amount,
+        paymentMethod: newExpense.paymentMethod,
+        referenceId: newExpense.id,
+        timestamp: newExpense.createdAt || newExpense.date,
+      });
       setIsExpenseModalOpen(false);
       showToast({
         type: 'success',
@@ -416,6 +452,19 @@ export default function App() {
         saveStoredExpenses(updated);
         return updated;
       });
+      if (target) {
+        logActivity({
+          category: 'expense',
+          actionType: 'expense_deleted',
+          title: `Expense Deleted: ${target.title}`,
+          titleHi: `खर्च हटाया गया: ${target.title}`,
+          description: `Removed expense of ₹${target.amount.toLocaleString('en-IN')}`,
+          descriptionHi: `₹${target.amount.toLocaleString('en-IN')} का खर्च रिकॉर्ड डिलीट किया गया`,
+          amount: target.amount,
+          paymentMethod: target.paymentMethod,
+          referenceId: target.id,
+        });
+      }
       showToast({
         type: 'warning',
         title: lang === 'hi' ? 'खर्च हटाया गया' : 'Expense Deleted',
@@ -556,11 +605,44 @@ export default function App() {
         setMovements([...newMovements, ...movements]);
       }
 
-      // Automatically add or update customer in the persistent customer database
-      upsertCustomerInStorage(newBill.customerName, newBill.customerPhone);
+      // Automatically add or update customer in the persistent customer database (including address)
+      upsertCustomerInStorage(
+        newBill.customerName,
+        newBill.customerPhone,
+        newBill.customerAddress
+      );
 
       setBills([newBill, ...bills]);
       setLatestBill(newBill);
+
+      const billTotalLadi = newBill.items.reduce((s, it) => s + (it.totalPieces || 0), 0);
+      const itemSummary = newBill.items
+        .slice(0, 5)
+        .map(
+          (it) =>
+            `${it.productName} (${it.cartonQty > 0 ? `${it.cartonQty} Box ` : ''}${it.pieceQty} Ladi)`
+        )
+        .join(', ');
+
+      logActivity({
+        category: 'billing',
+        actionType: 'bill_created',
+        title: `${newBill.isOldPadBill ? 'Old Pad Udhar Bill' : 'New Sale Bill'} #${newBill.billNumber}`,
+        titleHi: `${newBill.isOldPadBill ? 'पैड उधार बिल' : 'नया बिक्री बिल'} #${newBill.billNumber}`,
+        description: `Customer: ${newBill.customerName || 'Cash Customer'}${
+          newBill.customerAddress ? ` (${newBill.customerAddress})` : ''
+        } • ${newBill.items.length} items (${billTotalLadi} Ladi)`,
+        descriptionHi: `ग्राहक: ${newBill.customerName || 'Cash Customer'}${
+          newBill.customerAddress ? ` (${newBill.customerAddress})` : ''
+        } • ${newBill.items.length} आइटम (${billTotalLadi} लड़ी)`,
+        amount: newBill.totalAmount,
+        paymentMethod: newBill.paymentMethod,
+        referenceId: newBill.id,
+        referenceNumber: newBill.billNumber,
+        customerName: newBill.customerName,
+        details: itemSummary ? [itemSummary] : undefined,
+        timestamp: newBill.createdAt,
+      });
 
       showToast({
         type: 'success',
@@ -747,6 +829,15 @@ export default function App() {
           },
           ...movements,
         ]);
+        logActivity({
+          category: 'inventory',
+          actionType: 'product_added',
+          title: `New Product Added: ${product.name}`,
+          titleHi: `नया प्रोडक्ट जोड़ा गया: ${product.name}`,
+          description: `1 Box = ${product.packSize} Ladi • Opening Stock: ${product.totalPieces} Ladi • Sale: ₹${product.salePriceCarton}/Box, ₹${product.salePricePiece}/Ladi`,
+          descriptionHi: `1 बॉक्स = ${product.packSize} लड़ी • शुरुआती स्टॉक: ${product.totalPieces} लड़ी • बिक्री: ₹${product.salePriceCarton}/Box, ₹${product.salePricePiece}/Ladi`,
+          referenceId: product.id,
+        });
         showToast({
           type: 'success',
           title: lang === 'hi' ? 'नया प्रोडक्ट जोड़ा गया!' : 'New Product Created!',
@@ -754,6 +845,15 @@ export default function App() {
         });
       } else {
         setProducts(products.map((p) => (p.id === product.id ? product : p)));
+        logActivity({
+          category: 'inventory',
+          actionType: 'product_edited',
+          title: `Product Updated: ${product.name}`,
+          titleHi: `प्रोडक्ट एडिट किया गया: ${product.name}`,
+          description: `Stock: ${product.totalPieces} Ladi • Sale: ₹${product.salePriceCarton}/Box, ₹${product.salePricePiece}/Ladi • Buy: ₹${product.purchaseRateCarton}/Box`,
+          descriptionHi: `स्टॉक: ${product.totalPieces} लड़ी • बिक्री: ₹${product.salePriceCarton}/Box, ₹${product.salePricePiece}/Ladi • खरीद: ₹${product.purchaseRateCarton}/Box`,
+          referenceId: product.id,
+        });
         showToast({
           type: 'success',
           title: lang === 'hi' ? 'प्रोडक्ट अपडेट हो गया!' : 'Product Updated!',
@@ -901,6 +1001,16 @@ export default function App() {
       setSelectedProductForDetail(null);
       setOpenDetailWithAddStock(false);
 
+      logActivity({
+        category: 'inventory',
+        actionType: 'stock_added',
+        title: `Stock Added: ${product.name}`,
+        titleHi: `स्टॉक गोदाम में जोड़ा गया: ${product.name}`,
+        description: `+${addedCartons} Box, +${addedPieces} Ladi (+${piecesToAdd} Ladi) • Total Stock: ${newTotal} Ladi`,
+        descriptionHi: `+${addedCartons} बॉक्स, +${addedPieces} लड़ी (+${piecesToAdd} लड़ी) • कुल स्टॉक: ${newTotal} लड़ी`,
+        referenceId: product.id,
+      });
+
       showToast({
         type: 'success',
         title: lang === 'hi' ? 'स्टॉक गोदाम में जुड़ गया!' : 'Stock Added Successfully!',
@@ -926,6 +1036,18 @@ export default function App() {
       setSelectedProductForDetail(null);
       setIsProductFormOpen(false);
       setProductToEdit(null);
+
+      if (targetProd) {
+        logActivity({
+          category: 'inventory',
+          actionType: 'product_deleted',
+          title: `Product Deleted: ${targetProd.name}`,
+          titleHi: `प्रोडक्ट डिलीट किया गया: ${targetProd.name}`,
+          description: `Removed "${targetProd.name}" (${targetProd.totalPieces} Ladi) from master inventory`,
+          descriptionHi: `"${targetProd.name}" (${targetProd.totalPieces} लड़ी) को गोदाम मास्टर से हटाया गया`,
+          referenceId: targetProd.id,
+        });
+      }
 
       showToast({
         type: 'warning',
@@ -1406,6 +1528,24 @@ export default function App() {
       setBills(updatedBills);
       saveStoredBills(updatedBills);
 
+      logActivity({
+        category: 'billing',
+        actionType: 'bill_deleted',
+        title: `Bill Cancelled & Deleted #${billToDelete.billNumber}`,
+        titleHi: `बिल रद्द व डिलीट किया गया #${billToDelete.billNumber}`,
+        description: `Customer: ${billToDelete.customerName || 'Cash Customer'} • ₹${billToDelete.totalAmount.toLocaleString('en-IN')}${
+          wasNoStockDeduction ? ' (Old Pad Bill)' : ' (Stock restored to godown)'
+        }`,
+        descriptionHi: `ग्राहक: ${billToDelete.customerName || 'Cash Customer'} • ₹${billToDelete.totalAmount.toLocaleString('en-IN')}${
+          wasNoStockDeduction ? ' (पुराना पैड बिल)' : ' (स्टॉक वापस गोदाम में जुड़ गया)'
+        }`,
+        amount: billToDelete.totalAmount,
+        paymentMethod: billToDelete.paymentMethod,
+        referenceId: billToDelete.id,
+        referenceNumber: billToDelete.billNumber,
+        customerName: billToDelete.customerName,
+      });
+
       if (latestBill?.id === billId) {
         setIsSuccessModalOpen(false);
         setLatestBill(null);
@@ -1543,8 +1683,37 @@ export default function App() {
       saveStoredBills(updatedBills);
 
       if (updatedBill.customerName && updatedBill.customerName !== 'Walk-in Customer') {
-        upsertCustomerInStorage(updatedBill.customerName, updatedBill.customerPhone);
+        upsertCustomerInStorage(
+          updatedBill.customerName,
+          updatedBill.customerPhone,
+          updatedBill.customerAddress
+        );
       }
+
+      const latestEditEntry =
+        updatedBill.editHistory && updatedBill.editHistory.length > 0
+          ? updatedBill.editHistory[0]
+          : undefined;
+      const editDetailLines = latestEditEntry
+        ? latestEditEntry.changes.map((c) => `${c.field}: ${c.oldValue} → ${c.newValue}`)
+        : [
+            `Total: ₹${oldBill.totalAmount.toLocaleString('en-IN')} → ₹${updatedBill.totalAmount.toLocaleString('en-IN')}`,
+          ];
+
+      logActivity({
+        category: 'edit',
+        actionType: 'bill_edited',
+        title: `Bill Edited #${updatedBill.billNumber}`,
+        titleHi: `बिल एडिट किया गया #${updatedBill.billNumber}`,
+        description: `Customer: ${updatedBill.customerName || 'Cash Customer'} • Updated Total: ₹${updatedBill.totalAmount.toLocaleString('en-IN')}`,
+        descriptionHi: `ग्राहक: ${updatedBill.customerName || 'Cash Customer'} • नया कुल बिल: ₹${updatedBill.totalAmount.toLocaleString('en-IN')}`,
+        amount: updatedBill.totalAmount,
+        paymentMethod: updatedBill.paymentMethod,
+        referenceId: latestEditEntry?.id || updatedBill.id,
+        referenceNumber: updatedBill.billNumber,
+        customerName: updatedBill.customerName,
+        details: editDetailLines,
+      });
 
       if (latestBill?.id === updatedBill.id) {
         setLatestBill(updatedBill);
@@ -1606,6 +1775,20 @@ export default function App() {
       );
       setBills(updated);
       saveStoredBills(updated);
+
+      logActivity({
+        category: 'payment',
+        actionType: 'payment_collected',
+        title: `Full Udhar Settled (#${targetBill.billNumber})`,
+        titleHi: `उधार पूरा चुकता हुआ (#${targetBill.billNumber})`,
+        description: `Customer: ${targetBill.customerName} • Received ₹${remainingToPay.toLocaleString('en-IN')}`,
+        descriptionHi: `ग्राहक: ${targetBill.customerName} • ₹${remainingToPay.toLocaleString('en-IN')} पूरा जमा`,
+        amount: remainingToPay,
+        paymentMethod: 'cash',
+        referenceId: paymentRecord.id,
+        referenceNumber: targetBill.billNumber,
+        customerName: targetBill.customerName,
+      });
 
       if (latestBill && latestBill.id === billId) {
         const fresh = updated.find((b) => b.id === billId);
@@ -1818,6 +2001,24 @@ export default function App() {
 
       setBills(updatedBills);
       saveStoredBills(updatedBills);
+
+      logActivity({
+        category: 'payment',
+        actionType: 'payment_collected',
+        title: `Payment Collected: ${payment.customerName}`,
+        titleHi: `पेमेंट / कलेक्शन जमा: ${payment.customerName}`,
+        description: `Received ₹${payment.amount.toLocaleString('en-IN')} via ${payment.paymentMethod.toUpperCase()}${
+          totalWaivedAmount > 0 ? ` (+₹${totalWaivedAmount} Chutta Waiver)` : ''
+        }${payment.notes ? ` • ${payment.notes}` : ''}`,
+        descriptionHi: `${payment.paymentMethod.toUpperCase()} से ₹${payment.amount.toLocaleString('en-IN')} जमा${
+          totalWaivedAmount > 0 ? ` (+₹${totalWaivedAmount} छुट्टा छूट)` : ''
+        }${payment.notes ? ` • ${payment.notes}` : ''}`,
+        amount: payment.amount,
+        paymentMethod: payment.paymentMethod,
+        referenceId: paymentRecord.id,
+        customerName: payment.customerName,
+        timestamp: effectivePayDate,
+      });
 
       if (latestBill) {
         const fresh = updatedBills.find((b) => b.id === latestBill.id);
@@ -2327,6 +2528,7 @@ export default function App() {
                       onToggleDarkMode={toggleDarkMode}
                       onOpenProfile={() => setActiveFullPage('profile')}
                       onOpenLedger={() => setActiveFullPage('ledger')}
+                      onOpenHistory={() => setActiveFullPage('history')}
                       onOpenApkDownload={() => setActiveFullPage('apk')}
                       onCloseMenu={() => setActiveFullPage(null)}
                     />
@@ -2342,6 +2544,14 @@ export default function App() {
                       onSave={(newSettings) => {
                         setSettings(newSettings);
                         saveStoredSettings(newSettings);
+                        logActivity({
+                          category: 'settings',
+                          actionType: 'settings_updated',
+                          title: 'Shop Profile Updated',
+                          titleHi: 'दुकान प्रोफाइल अपडेट की गई',
+                          description: `${newSettings.shopName} • ${newSettings.phone || ''} • ${newSettings.address || ''}`,
+                          descriptionHi: `${newSettings.shopName} • ${newSettings.phone || ''} • ${newSettings.address || ''}`,
+                        });
                         showToast({
                           type: 'success',
                           title:
@@ -2391,6 +2601,31 @@ export default function App() {
                         });
                         setBills(updated);
                         saveStoredBills(updated);
+                        logActivity({
+                          category: 'customer',
+                          actionType: 'customer_updated',
+                          title: `Customer Profile Updated: ${newName}`,
+                          titleHi: `ग्राहक प्रोफाइल अपडेट: ${newName}`,
+                          description: `Customer details updated${newPhone ? ` (${newPhone})` : ''}`,
+                          descriptionHi: `ग्राहक की जानकारी अपडेट की गई${newPhone ? ` (${newPhone})` : ''}`,
+                          customerName: newName,
+                        });
+                      }}
+                      lang={lang}
+                    />
+                  ) : activeFullPage === 'history' ? (
+                    <HistoryScreen
+                      activityHistory={activityHistory}
+                      bills={bills}
+                      movements={movements}
+                      purchases={purchases}
+                      expenses={expenses}
+                      paymentTransfers={paymentTransfers}
+                      onBack={() => setActiveFullPage('menu')}
+                      onViewBill={(bill) => {
+                        const fresh = bills.find((b) => b.id === bill.id) || bill;
+                        setLatestBill(fresh);
+                        setIsSuccessModalOpen(true);
                       }}
                       lang={lang}
                     />

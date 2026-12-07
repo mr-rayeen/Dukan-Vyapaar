@@ -6,12 +6,12 @@ import {
   filterCustomerSuggestions,
   normalizeForSpaceInsensitiveSearch,
 } from '../../utils/searchUtils';
-import { User, Phone, Sparkles, Check } from 'lucide-react';
+import { User, Phone, MapPin, Sparkles, Check } from 'lucide-react';
 
 interface CustomerNameAutocompleteProps {
   value: string;
   onChange: (name: string) => void;
-  onSelectCustomer?: (customer: { name: string; phone?: string }) => void;
+  onSelectCustomer?: (customer: { name: string; phone?: string; address?: string }) => void;
   bills?: Bill[];
   placeholder?: string;
   inputClassName?: string;
@@ -64,7 +64,7 @@ export const CustomerNameAutocomplete: React.FC<CustomerNameAutocompleteProps> =
   const handlePick = (item: CustomerSuggestionItem) => {
     onChange(item.name);
     if (onSelectCustomer) {
-      onSelectCustomer({ name: item.name, phone: item.phone });
+      onSelectCustomer({ name: item.name, phone: item.phone, address: item.address });
     }
     setIsOpen(false);
   };
@@ -97,7 +97,7 @@ export const CustomerNameAutocomplete: React.FC<CustomerNameAutocompleteProps> =
       />
 
       {showDropdown && (
-        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden max-h-52 overflow-y-auto">
+        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden max-h-60 overflow-y-auto">
           {suggestions.length > 0 && (
             <div className="px-2.5 py-1 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -144,6 +144,12 @@ export const CustomerNameAutocomplete: React.FC<CustomerNameAutocompleteProps> =
                       <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                     )}
                   </div>
+                  {item.address && (
+                    <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
+                      <MapPin className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate">{item.address}</span>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                     {item.phone && (
                       <span className="flex items-center gap-0.5 font-semibold">

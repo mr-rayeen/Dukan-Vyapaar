@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   ShieldCheck,
   Sparkles,
+  History,
 } from 'lucide-react';
 
 interface MenuScreenProps {
@@ -25,6 +26,7 @@ interface MenuScreenProps {
   onToggleDarkMode: () => void;
   onOpenProfile: () => void;
   onOpenLedger: () => void;
+  onOpenHistory: () => void;
   onOpenApkDownload: () => void;
   onCloseMenu: () => void;
 }
@@ -38,6 +40,7 @@ export const MenuScreen: React.FC<MenuScreenProps> = ({
   onToggleDarkMode,
   onOpenProfile,
   onOpenLedger,
+  onOpenHistory,
   onOpenApkDownload,
   onCloseMenu,
 }) => {
@@ -82,7 +85,7 @@ export const MenuScreen: React.FC<MenuScreenProps> = ({
             {lang === 'hi' ? 'मुख्य मेन्यू (Main Menu)' : 'Main Menu'}
           </h2>
           <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
-            {lang === 'hi' ? 'प्रोफाइल, ग्राहक लेजर व ऐप विकल्प' : 'Profile, Customer Ledger & App Options'}
+            {lang === 'hi' ? 'प्रोफाइल, ग्राहक लेजर, हिस्ट्री व ऐप विकल्प' : 'Profile, Customer Ledger, History & App Options'}
           </p>
         </div>
       </div>
@@ -173,6 +176,41 @@ export const MenuScreen: React.FC<MenuScreenProps> = ({
           </div>
 
           <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 group-hover:translate-x-0.5 flex items-center justify-center shrink-0 transition">
+            <ChevronRight className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* 2B. Activity History Full-Page Option Card (Date-wise track of all Billing, Edits, Payment Collections & Stock actions) */}
+      <div
+        onClick={onOpenHistory}
+        role="button"
+        tabIndex={0}
+        className="bg-white dark:bg-slate-800/95 hover:bg-teal-50/40 dark:hover:bg-slate-800 border-2 border-teal-200/80 dark:border-teal-800/70 rounded-2xl p-4 shadow-2xs cursor-pointer active:scale-[0.99] transition group"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-600 to-emerald-700 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <History className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                  {lang === 'hi' ? 'पूरी हिस्ट्री (Activity History)' : 'History (All Actions)'}
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300">
+                  {lang === 'hi' ? 'तारीख अनुसार' : 'Date-wise'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
+                {lang === 'hi'
+                  ? 'बिलिंग, बिल एडिट, उधार पेमेंट कलेक्शन, स्टॉक और हर एक्शन का पूरा रिकॉर्ड'
+                  : 'Complete date-wise log of billing, edits, payment collections & stock actions'}
+              </p>
+            </div>
+          </div>
+
+          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/80 text-teal-600 dark:text-teal-400 group-hover:translate-x-0.5 flex items-center justify-center shrink-0 transition">
             <ChevronRight className="w-5 h-5" />
           </div>
         </div>

@@ -783,6 +783,14 @@ _Generated via Store POS & Inventory_`;
                           {summary.totalBoxesSold > 0 ? `${summary.totalBoxesSold} Box • ` : ''}
                           {summary.totalLadiSold} Ladi
                         </span>
+                        {summary.totalFreeLadi > 0 && (
+                          <>
+                            <span>•</span>
+                            <span className="text-rose-600 dark:text-rose-400 font-extrabold bg-rose-50 dark:bg-rose-950/60 px-1.5 py-0.2 rounded">
+                              +{summary.totalFreeLadi} Free Ladi (−₹{Math.round(summary.totalFreeLadiBuyCost)} Buy)
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -1333,6 +1341,67 @@ _Generated via Store POS & Inventory_`;
                     </span>
                   </div>
                 </div>
+
+                {/* Free Scheme Ladi / Free Pouch Buy Cost Deduction Summary Banner */}
+                {(selectedBillSummary.totalFreeLadi > 0 || selectedBillSummary.totalFreePouch > 0) && (
+                  <div className="bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/80 rounded-xl p-2.5 text-[11px] space-y-1">
+                    <div className="flex items-center justify-between text-slate-700 dark:text-slate-300 font-bold">
+                      <span>
+                        {lang === 'hi'
+                          ? `बिक्री आइटम्स का मुनाफ़ा (${selectedBillSummary.totalLadiSold} Ladi):`
+                          : `Billed Items Profit (${selectedBillSummary.totalLadiSold} Ladi):`}
+                      </span>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-black">
+                        +₹{formatPerLadiAmount(selectedBillSummary.profitBeforeFreeLadi)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-rose-700 dark:text-rose-300 font-extrabold">
+                      <span>
+                        {lang === 'hi'
+                          ? `फ्री स्कीम खरीद लागत घटाई (${[
+                              selectedBillSummary.totalFreeLadi > 0
+                                ? `+${selectedBillSummary.totalFreeLadi} Free Ladi`
+                                : '',
+                              selectedBillSummary.totalFreePouch > 0
+                                ? `+${selectedBillSummary.totalFreePouch} Free Pouch`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' + ')}):`
+                          : `Free Scheme Buy Cost Deducted (${[
+                              selectedBillSummary.totalFreeLadi > 0
+                                ? `+${selectedBillSummary.totalFreeLadi} Free Ladi`
+                                : '',
+                              selectedBillSummary.totalFreePouch > 0
+                                ? `+${selectedBillSummary.totalFreePouch} Free Pouch`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' + ')}):`}
+                      </span>
+                      <span className="font-black">
+                        −₹{formatPerLadiAmount(selectedBillSummary.totalFreeLadiBuyCost)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between pt-1 border-t border-rose-200/70 dark:border-rose-800/70 font-black text-xs">
+                      <span className="text-slate-900 dark:text-white">
+                        {lang === 'hi' ? 'शुद्ध बिल मुनाफ़ा (Final Net Bill Profit):' : 'Final Net Bill Profit:'}
+                      </span>
+                      <span
+                        className={
+                          selectedBillSummary.totalProfit >= 0
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }
+                      >
+                        ₹{formatPerLadiAmount(selectedBillSummary.profitBeforeFreeLadi)} − ₹
+                        {formatPerLadiAmount(selectedBillSummary.totalFreeLadiBuyCost)} ={' '}
+                        {selectedBillSummary.totalProfit >= 0 ? '+' : ''}₹
+                        {formatPerLadiAmount(selectedBillSummary.totalProfit)}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Line-by-Line (Mix Box / Pack & Single Ladi) Detailed Breakdown */}
@@ -1349,7 +1418,11 @@ _Generated via Store POS & Inventory_`;
                 {selectedBillSummary.lines.map((line) => (
                   <div
                     key={line.id}
-                    className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 space-y-2.5"
+                    className={`border rounded-2xl p-3 space-y-2.5 ${
+                      line.isFreeSchemeLine
+                        ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70'
+                        : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700'
+                    }`}
                   >
                     {/* Line Title & Total Profit */}
                     <div className="flex items-start justify-between gap-2">
@@ -1358,6 +1431,13 @@ _Generated via Store POS & Inventory_`;
                           <span className="font-black text-xs text-slate-900 dark:text-white">
                             {line.title}
                           </span>
+                          {line.isFreeSchemeLine && (
+                            <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300">
+                              {line.isFreePouchLine
+                                ? 'FREE POUCH BUY DEDUCTED'
+                                : 'FREE LADI BUY DEDUCTED'}
+                            </span>
+                          )}
                           {line.isMixBox && (
                             <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">
                               MIX BOX / PACK
@@ -1383,87 +1463,197 @@ _Generated via Store POS & Inventory_`;
                           }`}
                         >
                           {line.totalProfit >= 0 ? '+' : ''}₹
-                          {Math.round(line.totalProfit).toLocaleString('en-IN')}
+                          {formatPerLadiAmount(line.totalProfit)}
                         </div>
                         <span className="text-[9px] font-bold text-slate-400 block">
-                          ₹{Math.round(line.totalSellAmount)} Sale − ₹{Math.round(line.totalBuyCost)} Buy
+                          ₹{Math.round(line.totalSellAmount)} Sale − ₹{formatPerLadiAmount(line.totalBuyCost)} Buy
                         </span>
                       </div>
                     </div>
 
-                    {/* Per-Ladi Formula Box (Shows 900/21 = 42.85, 42.85 - 38 = 4.85) */}
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 rounded-xl p-2.5 space-y-1 text-[11px]">
-                      <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
-                        <span className="font-semibold">
-                          {lang === 'hi' ? 'बिक्री भाव प्रति लड़ी (Sell/Ladi):' : 'Sell Price / Ladi:'}
-                        </span>
-                        <span className="font-black text-slate-900 dark:text-white">
-                          ₹{Math.round(line.totalSellAmount)} ÷ {line.packedLadiQty} Ladi ={' '}
-                          <span className="text-emerald-600 dark:text-emerald-400">
-                            ₹{formatPerLadiAmount(line.sellPricePerLadi)}/Ladi
+                    {/* Per-Ladi Formula Box (Shows 900/21 = 42.85, 42.85 - 38 = 4.85 or Free Ladi / Free Pouch Buy Cost Deduction) */}
+                    {line.isFreeSchemeLine ? (
+                      <div className="bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-800/80 rounded-xl p-2.5 space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                          <span className="font-semibold">
+                            {line.isFreePouchLine
+                              ? lang === 'hi'
+                                ? 'फ्री पाउच बिक्री भाव (₹10 नमकीन):'
+                                : 'Free Pouch Sell Price:'
+                              : lang === 'hi'
+                              ? 'फ्री लड़ी बिक्री भाव (Sell/Ladi):'
+                              : 'Free Ladi Sell Price:'}
                           </span>
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
-                        <span className="font-semibold">
-                          {lang === 'hi' ? 'खरीद भाव प्रति लड़ी (Buy/Ladi):' : 'Buy Price / Ladi:'}
-                        </span>
-                        <span className="font-black text-blue-700 dark:text-blue-400">
-                          ₹{formatPerLadiAmount(line.buyPricePerLadi)}/Ladi{' '}
-                          <span className="text-[10px] font-semibold text-slate-400">
-                            (Total: ₹{Math.round(line.totalBuyCost)})
+                          <span className="font-black text-slate-900 dark:text-white">
+                            ₹0 (Free Scheme)
                           </span>
-                        </span>
+                        </div>
+                        {line.isFreePouchLine ? (
+                          <>
+                            <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                              <span className="font-semibold">
+                                {lang === 'hi'
+                                  ? '1 पाउच खरीद भाव (1 Ladi = 10 Pouch):'
+                                  : '1 Pouch Buy Cost (1 Ladi = 10 Pouch):'}
+                              </span>
+                              <span className="font-black text-blue-700 dark:text-blue-400">
+                                ₹{formatPerLadiAmount(line.buyPricePerLadi)} ÷ 10 = ₹
+                                {formatPerLadiAmount(line.buyPricePerPouch || line.buyPricePerLadi / 10)}/Pouch
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                              <span className="font-semibold">
+                                {lang === 'hi'
+                                  ? 'फ्री पाउच खरीद लागत घटाई:'
+                                  : 'Free Pouch Buy Cost Deducted:'}
+                              </span>
+                              <span className="font-black text-rose-600 dark:text-rose-400">
+                                {line.freePouchQty} Pouch × ₹
+                                {formatPerLadiAmount(line.buyPricePerPouch || line.buyPricePerLadi / 10)} = −₹
+                                {formatPerLadiAmount(line.totalBuyCost)}
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                            <span className="font-semibold">
+                              {lang === 'hi' ? 'फ्री लड़ी खरीद लागत (Buy/Ladi):' : 'Free Ladi Buy Price:'}
+                            </span>
+                            <span className="font-black text-rose-600 dark:text-rose-400">
+                              {line.freeLadiQty} Ladi × ₹{formatPerLadiAmount(line.buyPricePerLadi)}/Ladi = −₹
+                              {formatPerLadiAmount(line.totalBuyCost)}
+                            </span>
+                          </div>
+                        )}
                       </div>
+                    ) : (
+                      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 rounded-xl p-2.5 space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                          <span className="font-semibold">
+                            {lang === 'hi' ? 'बिक्री भाव प्रति लड़ी (Sell/Ladi):' : 'Sell Price / Ladi:'}
+                          </span>
+                          <span className="font-black text-slate-900 dark:text-white">
+                            ₹{Math.round(line.totalSellAmount)} ÷ {line.packedLadiQty} Ladi ={' '}
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              ₹{formatPerLadiAmount(line.sellPricePerLadi)}/Ladi
+                            </span>
+                          </span>
+                        </div>
 
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 font-black">
-                        <span className="text-emerald-800 dark:text-emerald-300">
-                          {lang === 'hi' ? 'प्रति लड़ी मुनाफ़ा (Profit/Ladi):' : 'Profit / Ladi:'}
-                        </span>
-                        <span
-                          className={
-                            line.profitPerLadi >= 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }
-                        >
-                          ₹{formatPerLadiAmount(line.sellPricePerLadi)} − ₹
-                          {formatPerLadiAmount(line.buyPricePerLadi)} ={' '}
-                          {line.profitPerLadi >= 0 ? '+' : ''}₹
-                          {formatPerLadiAmount(line.profitPerLadi)}/Ladi
-                        </span>
+                        <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                          <span className="font-semibold">
+                            {lang === 'hi' ? 'खरीद भाव प्रति लड़ी (Buy/Ladi):' : 'Buy Price / Ladi:'}
+                          </span>
+                          <span className="font-black text-blue-700 dark:text-blue-400">
+                            ₹{formatPerLadiAmount(line.buyPricePerLadi)}/Ladi{' '}
+                            <span className="text-[10px] font-semibold text-slate-400">
+                              (Total Buy: ₹{formatPerLadiAmount(line.totalBuyCost)})
+                            </span>
+                          </span>
+                        </div>
+
+                        {(line.freeLadiQty > 0 || (line.freePouchQty || 0) > 0) && (
+                          <div className="flex items-center justify-between text-rose-600 dark:text-rose-400 font-bold">
+                            <span>
+                              {lang === 'hi'
+                                ? `${[
+                                    line.freeLadiQty > 0 ? `+${line.freeLadiQty} फ्री लड़ी` : '',
+                                    (line.freePouchQty || 0) > 0
+                                      ? `+${line.freePouchQty} फ्री पाउच`
+                                      : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' व ')} खरीद लागत घटाई:`
+                                : `${[
+                                    line.freeLadiQty > 0 ? `+${line.freeLadiQty} Free Ladi` : '',
+                                    (line.freePouchQty || 0) > 0
+                                      ? `+${line.freePouchQty} Free Pouch`
+                                      : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' & ')} Buy Cost Deducted:`}
+                            </span>
+                            <span>−₹{formatPerLadiAmount(line.freeLadiBuyCost || 0)}</span>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 font-black">
+                          <span className="text-emerald-800 dark:text-emerald-300">
+                            {lang === 'hi' ? 'प्रति लड़ी मुनाफ़ा (Profit/Ladi):' : 'Profit / Ladi:'}
+                          </span>
+                          <span
+                            className={
+                              line.profitPerLadi >= 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }
+                          >
+                            ₹{formatPerLadiAmount(line.sellPricePerLadi)} − ₹
+                            {formatPerLadiAmount(line.buyPricePerLadi)} ={' '}
+                            {line.profitPerLadi >= 0 ? '+' : ''}₹
+                            {formatPerLadiAmount(line.profitPerLadi)}/Ladi
+                          </span>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
-                    {/* Inside Mix Box Items Breakdown (if Mix Box has multiple items) */}
-                    {line.isMixBox && line.components && line.components.length > 0 && (
+                    {/* Inside Mix Box or Item Free Scheme Breakdown */}
+                    {line.components && line.components.length > 0 && (line.isMixBox || line.freeLadiQty > 0 || (line.freePouchQty || 0) > 0) && (
                       <div className="space-y-1 pt-0.5">
                         <span className="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase block">
                           {lang === 'hi'
-                            ? 'बॉक्स के अंदर मिक्स आइटम्स का हिसाब:'
-                            : 'Items Mixed Inside This Box:'}
+                            ? 'आइटम और फ्री स्कीम का पूरा हिसाब:'
+                            : 'Items & Free Scheme Breakdown:'}
                         </span>
                         <div className="divide-y divide-slate-200/60 dark:divide-slate-700/60 bg-white dark:bg-slate-900/70 rounded-xl border border-slate-200/70 dark:border-slate-700/70 overflow-hidden">
                           {line.components.map((comp, cIdx) => (
                             <div
                               key={`${comp.productId}-${cIdx}`}
-                              className="px-2.5 py-2 flex items-center justify-between gap-2 text-[10px]"
+                              className={`px-2.5 py-2 flex items-center justify-between gap-2 text-[10px] ${
+                                comp.isFreeScheme ? 'bg-rose-50/60 dark:bg-rose-950/30' : ''
+                              }`}
                             >
                               <div className="min-w-0">
                                 <div className="font-extrabold text-slate-800 dark:text-slate-200 truncate">
-                                  {comp.productName} ({comp.ladiQty} Ladi)
+                                  {comp.isFreePouchScheme
+                                    ? `${comp.productName}`
+                                    : `${comp.productName} (${comp.ladiQty} Ladi)`}
                                 </div>
-                                <div className="text-slate-500 dark:text-slate-400 font-medium">
-                                  Sell: ₹{formatPerLadiAmount(comp.sellPricePerLadi)} − Buy: ₹
-                                  {formatPerLadiAmount(comp.buyPricePerLadi)} ={' '}
-                                  <strong className="text-emerald-600 dark:text-emerald-400">
-                                    +₹{formatPerLadiAmount(comp.profitPerLadi)}/Ladi
-                                  </strong>
-                                </div>
+                                {comp.isFreeScheme ? (
+                                  <div className="text-rose-600 dark:text-rose-400 font-bold">
+                                    {comp.isFreePouchScheme
+                                      ? `Free Pouch (1 Ladi = 10 Pouch) • ${comp.pouchQty} Pouch × ₹${formatPerLadiAmount(
+                                          comp.buyPricePerPouch || comp.buyPricePerLadi / 10
+                                        )}/Pouch`
+                                      : `Free Scheme Ladi • Buy Price Deducted: −₹${formatPerLadiAmount(
+                                          comp.buyPricePerLadi
+                                        )}/Ladi`}
+                                  </div>
+                                ) : (
+                                  <div className="text-slate-500 dark:text-slate-400 font-medium">
+                                    Sell: ₹{formatPerLadiAmount(comp.sellPricePerLadi)} − Buy: ₹
+                                    {formatPerLadiAmount(comp.buyPricePerLadi)} ={' '}
+                                    <strong
+                                      className={
+                                        comp.profitPerLadi >= 0
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : 'text-rose-600 dark:text-rose-400'
+                                      }
+                                    >
+                                      {comp.profitPerLadi >= 0 ? '+' : ''}₹
+                                      {formatPerLadiAmount(comp.profitPerLadi)}/Ladi
+                                    </strong>
+                                  </div>
+                                )}
                               </div>
-                              <div className="text-right shrink-0 font-black text-emerald-600 dark:text-emerald-400">
-                                +₹{formatPerLadiAmount(comp.totalProfit)}
+                              <div
+                                className={`text-right shrink-0 font-black ${
+                                  comp.totalProfit >= 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {comp.totalProfit >= 0 ? '+' : ''}₹{formatPerLadiAmount(comp.totalProfit)}
                               </div>
                             </div>
                           ))}

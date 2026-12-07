@@ -29,7 +29,9 @@ const listeners = new Set<ToastListener>();
  * (components, CRUD handlers, storage utilities, or global error handlers).
  */
 export function showToast(payload: ToastPayload) {
-  listeners.forEach((listener) => listener(payload));
+  window.setTimeout(() => {
+    listeners.forEach((listener) => listener(payload));
+  }, 0);
 }
 
 interface ToastContextValue {

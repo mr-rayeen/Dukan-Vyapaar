@@ -3,11 +3,13 @@ import { Bill, BillItem, MixBoxGroup } from '../types';
 export interface InvoiceDisplayRow {
   id: string;
   isMixBox: boolean;
-  title: string; // e.g. "1 Box Namkeen Mix (Aloo Bhujia 5, Sev 5, Moong Dal 5, Mixture 5)" or "Chana Jor"
-  shortTitle: string; // e.g. "1 Box Namkeen Mix" or "Chana Jor"
-  bracketBreakdown?: string; // e.g. "Aloo Bhujia 5, Sev 5, Moong Dal 5, Mixture 5"
-  packSizeText: string; // e.g. "1 Box = 20 Ladi" or "-"
-  qtyText: string; // e.g. "1 Box (20 Ladi) + 1 Free" or "5 Ladi"
+  isSameRateGroup?: boolean;
+  unitRate?: number;
+  title: string; // e.g. "3 - 1-Aloo Bhujia, 2-Moong Dal" or "1 Box Namkeen Mix (...)"
+  shortTitle: string;
+  bracketBreakdown?: string;
+  packSizeText: string; // e.g. "Rs. 48/Ladi" or "1 Box = 20 Ladi"
+  qtyText: string; // e.g. "3 Ladi" or "1 Box (20 Ladi) + 1 Free"
   cartonQty: number;
   pieceQty: number;
   freePieceQty: number;
@@ -121,6 +123,7 @@ export function buildInvoiceDisplayRows(
     const fullTitle = breakdown ? `${shortTitle} (${breakdown})` : shortTitle;
 
     const freeQty = box.freeLadiQty || 0;
+    const freePouch = box.freePouchQty || 0;
     const boxCount = Math.max(1, box.boxQty || 1);
     const perBoxLadi =
       boxCount > 1
@@ -131,6 +134,9 @@ export function buildInvoiceDisplayRows(
     let qtyText = `${boxCount} Box (${box.totalPackedLadi} Ladi)`;
     if (freeQty > 0) {
       qtyText += ` + ${freeQty} Free`;
+    }
+    if (freePouch > 0) {
+      qtyText += ` + ${freePouch} Pouch Free`;
     }
 
     rows.push({
@@ -149,8 +155,20 @@ export function buildInvoiceDisplayRows(
     });
   });
 
-  // 2. Add Remaining Unpacked Items
+  // 2. Add Remaining Unpacked Items (Full Boxes individually, and Loose Ladi grouped by same Ladi rate!)
   const packedMap = getPackedLadiByProductMap(validMixBoxes);
+
+  interface LooseLadiCandidate {
+    productId: string;
+    productName: string;
+    pieceQty: number;
+    freeLadi: number;
+    piecePrice: number;
+    amount: number;
+  }
+
+  const looseByRateMap = new Map<string, LooseLadiCandidate[]>();
+  const rateInsertionOrder: string[] = [];
 
   items.forEach((item) => {
     const totalBilledLadi = item.cartonQty * item.packSize + item.pieceQty;
@@ -164,51 +182,129 @@ export function buildInvoiceDisplayRows(
 
     let remCartonQty = 0;
     let remPieceQty = 0;
-    let remAmount = 0;
 
     if (packedForThis === 0) {
       remCartonQty = item.cartonQty;
       remPieceQty = item.pieceQty;
-      remAmount = item.totalAmount;
     } else {
       // Some ladi of this item were packed into a Mix Box; bill the remaining ladi
       if (item.cartonQty > 0 && remainingBilledLadi >= item.packSize) {
         remCartonQty = Math.floor(remainingBilledLadi / item.packSize);
         remPieceQty = remainingBilledLadi % item.packSize;
-        remAmount =
-          remCartonQty * item.cartonPrice + remPieceQty * item.piecePrice;
       } else {
         remCartonQty = 0;
         remPieceQty = remainingBilledLadi;
-        remAmount = remainingBilledLadi * item.piecePrice;
       }
     }
 
-    let qtyText = '';
-    if (remCartonQty > 0 && remPieceQty > 0) {
-      qtyText = `${remCartonQty} Box + ${remPieceQty} Ladi`;
-    } else if (remCartonQty > 0) {
-      qtyText = `${remCartonQty} Box`;
-    } else {
-      qtyText = `${remPieceQty} Ladi`;
-    }
-    if (freeLadi > 0) {
-      qtyText += ` + ${freeLadi} Free`;
+    // 2a. If there are full cartons/boxes remaining, emit a Box row for those cartons
+    if (remCartonQty > 0) {
+      const boxFree = remPieceQty === 0 ? freeLadi : 0;
+      const boxPhysicalLadi = remCartonQty * item.packSize + boxFree;
+      const boxAmount = Math.round(remCartonQty * item.cartonPrice);
+      let boxQtyText = `${remCartonQty} Box`;
+      if (boxFree > 0) {
+        boxQtyText += ` + ${boxFree} Free`;
+      }
+
+      rows.push({
+        id: `${item.productId}-box`,
+        isMixBox: false,
+        title: item.productName,
+        shortTitle: item.productName,
+        packSizeText: `1 Box = ${item.packSize} Ladi`,
+        qtyText: boxQtyText,
+        cartonQty: remCartonQty,
+        pieceQty: 0,
+        freePieceQty: boxFree,
+        totalPhysicalLadi: boxPhysicalLadi,
+        amount: boxAmount,
+      });
     }
 
-    rows.push({
-      id: item.productId,
-      isMixBox: false,
-      title: item.productName,
-      shortTitle: item.productName,
-      packSizeText: remCartonQty > 0 ? `1 Box = ${item.packSize} Ladi` : '-',
-      qtyText,
-      cartonQty: remCartonQty,
-      pieceQty: remPieceQty,
-      freePieceQty: freeLadi,
-      totalPhysicalLadi: remainingBilledLadi + freeLadi,
-      amount: Math.round(remAmount),
-    });
+    // 2b. If there are loose Ladi remaining, collect them by their per-Ladi rate (piecePrice)
+    const looseFree = remCartonQty === 0 ? freeLadi : 0;
+    if (remPieceQty > 0 || looseFree > 0) {
+      const normalizedRate = Math.round((item.piecePrice || 0) * 100) / 100;
+      const rateKey = normalizedRate.toFixed(2);
+      if (!looseByRateMap.has(rateKey)) {
+        looseByRateMap.set(rateKey, []);
+        rateInsertionOrder.push(rateKey);
+      }
+      looseByRateMap.get(rateKey)!.push({
+        productId: item.productId,
+        productName: item.productName,
+        pieceQty: remPieceQty,
+        freeLadi: looseFree,
+        piecePrice: normalizedRate,
+        amount: remPieceQty * normalizedRate,
+      });
+    }
+  });
+
+  // 2c. Emit loose Ladi rows: if 2+ items share the same Ladi rate, combine them on 1 line as:
+  // "3 - 1-Aloo Bhujia, 2-Moong Dal"
+  rateInsertionOrder.forEach((rateKey) => {
+    const group = looseByRateMap.get(rateKey) || [];
+    if (group.length === 0) return;
+
+    const unitRate = group[0].piecePrice;
+    const rateLabel = Number.isInteger(unitRate) ? `${unitRate}` : unitRate.toFixed(2);
+
+    if (group.length === 1) {
+      const single = group[0];
+      let qtyText = `${single.pieceQty} Ladi`;
+      if (single.freeLadi > 0) {
+        qtyText += ` + ${single.freeLadi} Free`;
+      }
+
+      rows.push({
+        id: single.productId,
+        isMixBox: false,
+        unitRate,
+        title: single.productName,
+        shortTitle: single.productName,
+        packSizeText: `Rs. ${rateLabel}/Ladi`,
+        qtyText,
+        cartonQty: 0,
+        pieceQty: single.pieceQty,
+        freePieceQty: single.freeLadi,
+        totalPhysicalLadi: single.pieceQty + single.freeLadi,
+        amount: Math.round(single.amount),
+      });
+    } else {
+      // 2 or more items have the exact same per-Ladi rate -> merge into a single line!
+      // Format requested by user: "3 - 1-Aloo Bhijiya, 2-moong dal"
+      const totalGroupLadi = group.reduce((acc, g) => acc + g.pieceQty, 0);
+      const totalGroupFree = group.reduce((acc, g) => acc + g.freeLadi, 0);
+      const totalGroupAmount = Math.round(group.reduce((acc, g) => acc + g.amount, 0));
+      const itemsBreakdown = group
+        .map((g) => `${g.pieceQty}-${g.productName}`)
+        .join(', ');
+      const combinedTitle = `${totalGroupLadi} - ${itemsBreakdown}`;
+
+      let qtyText = `${totalGroupLadi} Ladi`;
+      if (totalGroupFree > 0) {
+        qtyText += ` + ${totalGroupFree} Free`;
+      }
+
+      rows.push({
+        id: `rate-group-${rateKey}`,
+        isMixBox: false,
+        isSameRateGroup: true,
+        unitRate,
+        title: combinedTitle,
+        shortTitle: combinedTitle,
+        bracketBreakdown: itemsBreakdown,
+        packSizeText: `Rs. ${rateLabel}/Ladi`,
+        qtyText,
+        cartonQty: 0,
+        pieceQty: totalGroupLadi,
+        freePieceQty: totalGroupFree,
+        totalPhysicalLadi: totalGroupLadi + totalGroupFree,
+        amount: totalGroupAmount,
+      });
+    }
   });
 
   return rows;
