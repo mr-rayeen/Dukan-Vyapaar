@@ -4,6 +4,7 @@ import { Bill, Expense, PaymentRecord, PaymentTransferRecord, Product, ShopSetti
 import { decomposePieces } from '../../utils/stockLogic';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
 import { getNetContraCashDelta } from '../../utils/storage';
+import { useBackHandler } from '../../utils/hapticAndBack';
 import {
   Calendar,
   CreditCard,
@@ -165,6 +166,33 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     customerName: string;
     customerPhone?: string;
   } | null>(null);
+
+  // Step-by-step mobile Back navigation inside ReportsScreen
+  useBackHandler(
+    Boolean(activePaymentTarget),
+    () => setActivePaymentTarget(null),
+    95
+  );
+  useBackHandler(
+    Boolean(selectedLedgerCustomer),
+    () => setSelectedLedgerCustomer(null),
+    90
+  );
+  useBackHandler(
+    Boolean(selectedBreakdownMode),
+    () => setSelectedBreakdownMode(null),
+    90
+  );
+  useBackHandler(
+    isStoreKhataDetailOpen,
+    () => setIsStoreKhataDetailOpen(false),
+    90
+  );
+  useBackHandler(
+    isTotalCollectionDetailOpen,
+    () => setIsTotalCollectionDetailOpen(false),
+    90
+  );
 
   // Daily Sales calculation
   const totalSales = bills.reduce((acc, b) => acc + b.totalAmount, 0);

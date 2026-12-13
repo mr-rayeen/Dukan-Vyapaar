@@ -10,6 +10,7 @@ import {
   dateInputToIso,
 } from '../../utils/dateUtils';
 import { showToast } from '../common/ToastProvider';
+import { useBackHandler } from '../../utils/hapticAndBack';
 import {
   ArrowLeft,
   Users,
@@ -121,6 +122,28 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
 
   // Date-wise Collapse state inside Customer Profile
   const [collapsedDates, setCollapsedDates] = useState<Record<string, boolean>>({});
+
+  // Step-by-step mobile Back navigation inside LedgerScreen
+  useBackHandler(
+    Boolean(selectedCustomerKey && showCollectPanel),
+    () => setShowCollectPanel(false),
+    70
+  );
+  useBackHandler(
+    Boolean(selectedCustomerKey && isEditingProfile),
+    () => setIsEditingProfile(false),
+    70
+  );
+  useBackHandler(
+    Boolean(selectedCustomerKey),
+    () => setSelectedCustomerKey(null),
+    55
+  );
+  useBackHandler(
+    showAddCustomerForm,
+    () => setShowAddCustomerForm(false),
+    55
+  );
 
   // Build unified customer list from stored CustomerRecords + all bills
   const aggregatedCustomers = useMemo<AggregatedCustomer[]>(() => {

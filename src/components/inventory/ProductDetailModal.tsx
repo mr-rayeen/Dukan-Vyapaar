@@ -7,6 +7,7 @@ import {
   getProductImages,
 } from '../../utils/imageUtils';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
+import { useBackHandler } from '../../utils/hapticAndBack';
 import {
   X,
   Lock,
@@ -81,6 +82,17 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [historyStartDate, setHistoryStartDate] = useState('');
   const [historyEndDate, setHistoryEndDate] = useState('');
   const [historyTypeFilter, setHistoryTypeFilter] = useState<'all' | 'in' | 'out'>('all');
+
+  useBackHandler(
+    Boolean(isOpen && isImageViewerOpen),
+    () => setIsImageViewerOpen(false),
+    110
+  );
+  useBackHandler(
+    Boolean(isOpen && isConfirmingDelete),
+    () => setIsConfirmingDelete(false),
+    90
+  );
 
   React.useEffect(() => {
     if (product && isOpen) {

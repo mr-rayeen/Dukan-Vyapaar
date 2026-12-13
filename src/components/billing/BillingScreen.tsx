@@ -41,6 +41,7 @@ import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
 import { ProductCataloguePage } from './ProductCataloguePage';
 import { UpiQrScannerCard } from './UpiQrScannerCard';
 import { generateUniqueId } from '../../utils/idGenerator';
+import { useBackHandler } from '../../utils/hapticAndBack';
 import { showToast } from '../common/ToastProvider';
 import confetti from 'canvas-confetti';
 import {
@@ -259,6 +260,74 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   const [newPresetCount, setNewPresetCount] = useState<string>('12');
   const [newPresetLadiEach, setNewPresetLadiEach] = useState<string>('1');
   const [selectedBundleProductIds, setSelectedBundleProductIds] = useState<Record<string, number>>({});
+
+  // Step-by-step mobile Back button / edge-swipe navigation for BillingScreen layers
+  useBackHandler(
+    Boolean(viewerProduct),
+    () => setViewerProduct(null),
+    110
+  );
+  useBackHandler(
+    isScanPopupOpen,
+    () => setIsScanPopupOpen(false),
+    95
+  );
+  useBackHandler(
+    isMixBoxModalOpen,
+    () => {
+      setIsMixBoxModalOpen(false);
+      setEditingMixBoxId(null);
+    },
+    90
+  );
+  useBackHandler(
+    isPresetModalOpen,
+    () => setIsPresetModalOpen(false),
+    90
+  );
+  useBackHandler(
+    isBulkPriceModalOpen,
+    () => setIsBulkPriceModalOpen(false),
+    90
+  );
+  useBackHandler(
+    showTopUpiQr,
+    () => setShowTopUpiQr(false),
+    85
+  );
+  useBackHandler(
+    isCartOpen && showCartUpiQr,
+    () => setShowCartUpiQr(false),
+    78
+  );
+  useBackHandler(
+    isCartOpen && isCartSchemeOpen,
+    () => setIsCartSchemeOpen(false),
+    75
+  );
+  useBackHandler(
+    isCartOpen && isCartSearchOpen,
+    () => {
+      setIsCartSearchOpen(false);
+      setCartSearchQuery('');
+    },
+    74
+  );
+  useBackHandler(
+    isCartOpen && selectedBulkProductIds.length > 0,
+    () => setSelectedBulkProductIds([]),
+    72
+  );
+  useBackHandler(
+    isCartOpen,
+    () => setIsCartOpen(false),
+    65
+  );
+  useBackHandler(
+    isCataloguePageOpen,
+    () => setIsCataloguePageOpen(false),
+    60
+  );
 
   useEffect(() => {
     try {

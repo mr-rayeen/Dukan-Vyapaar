@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { BillItem, Product } from '../../types';
 import { getProductImages } from '../../utils/imageUtils';
 import { matchesSpaceInsensitive } from '../../utils/searchUtils';
+import { useBackHandler } from '../../utils/hapticAndBack';
 import {
   ArrowLeft,
   LayoutGrid,
@@ -72,6 +73,13 @@ export const ProductCataloguePage: React.FC<ProductCataloguePageProps> = ({
       setActivePhotoIdx(0);
     }
   }, [isOpen, initialSelectedProduct?.id]);
+
+  // If full-screen product slide is open inside Catalogue, back swipe returns to Catalogue grid first
+  useBackHandler(
+    Boolean(isOpen && activeProductId),
+    () => setActiveProductId(null),
+    63
+  );
 
   const categories = useMemo(() => {
     const set = new Set<string>();

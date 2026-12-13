@@ -8,6 +8,7 @@ import {
 } from '../../utils/imageUtils';
 import { ProductImageViewerModal } from '../common/ProductImageViewerModal';
 import { showToast } from '../common/ToastProvider';
+import { useBackHandler } from '../../utils/hapticAndBack';
 import { StockAuditModal, StockAuditAdjustmentItem } from './StockAuditModal';
 import {
   MergeProductsModal,
@@ -144,6 +145,41 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
   const [isMergeModalOpen, setIsMergeModalOpen] = useState<boolean>(false);
   const [mergeModalMode, setMergeModalMode] = useState<'manual' | 'auto_duplicates'>(
     'auto_duplicates'
+  );
+
+  // Step-by-step mobile Back navigation inside InventoryScreen
+  useBackHandler(
+    Boolean(viewerProduct),
+    () => setViewerProduct(null),
+    110
+  );
+  useBackHandler(
+    isAuditModalOpen,
+    () => setIsAuditModalOpen(false),
+    90
+  );
+  useBackHandler(
+    isMergeModalOpen,
+    () => setIsMergeModalOpen(false),
+    90
+  );
+  useBackHandler(
+    showBulkCategoryModal,
+    () => setShowBulkCategoryModal(false),
+    90
+  );
+  useBackHandler(
+    showBulkDeleteConfirm,
+    () => setShowBulkDeleteConfirm(false),
+    90
+  );
+  useBackHandler(
+    isSelectionMode || selectedIds.size > 0,
+    () => {
+      setIsSelectionMode(false);
+      setSelectedIds(new Set());
+    },
+    65
   );
 
   // Auto-detect duplicate groups by removing spaces and converting to lowercase

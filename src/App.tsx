@@ -61,6 +61,7 @@ import { ToastProvider, showToast } from './components/common/ToastProvider';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { decomposePieces, isLowStock } from './utils/stockLogic';
 import { generateUniqueId } from './utils/idGenerator';
+import { useBackHandler, useGlobalHapticAndBackNavigation } from './utils/hapticAndBack';
 import { StockAuditAdjustmentItem } from './components/inventory/StockAuditModal';
 import { MergeGroupPayload } from './components/inventory/MergeProductsModal';
 
@@ -256,6 +257,66 @@ export default function App() {
   const [latestBill, setLatestBill] = useState<Bill | null>(null);
   const [billToEdit, setBillToEdit] = useState<Bill | null>(null);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+
+  // Global mild haptic touch vibration & step-by-step mobile back button / edge-swipe navigation
+  useGlobalHapticAndBackNavigation(() => {
+    showToast({
+      type: 'info',
+      title:
+        lang === 'hi'
+          ? 'बाहर निकलने के लिए दोबारा बैक करें'
+          : 'Swipe / Press back again to exit',
+      duration: 1800,
+    });
+  });
+
+  // Register top-level modals, full-page views, and tabs in LIFO priority order for Back navigation
+  useBackHandler(
+    Boolean(billToEdit),
+    () => setBillToEdit(null),
+    105
+  );
+  useBackHandler(
+    isSuccessModalOpen,
+    () => setIsSuccessModalOpen(false),
+    100
+  );
+  useBackHandler(
+    isProductFormOpen,
+    () => {
+      setIsProductFormOpen(false);
+      setProductToEdit(null);
+    },
+    100
+  );
+  useBackHandler(
+    isExpenseModalOpen,
+    () => setIsExpenseModalOpen(false),
+    100
+  );
+  useBackHandler(
+    Boolean(selectedProductForDetail),
+    () => {
+      setSelectedProductForDetail(null);
+      setOpenDetailWithAddStock(false);
+    },
+    80
+  );
+  useBackHandler(
+    activeFullPage !== null && activeFullPage !== 'menu',
+    () => setActiveFullPage('menu'),
+    45
+  );
+  useBackHandler(
+    activeFullPage === 'menu',
+    () => setActiveFullPage(null),
+    40
+  );
+  useBackHandler(
+    activeFullPage === null && currentTab !== 'home',
+    () => setCurrentTab('home'),
+    20
+  );
 
   const isOnline = useOnlineStatus();
 
