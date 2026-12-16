@@ -400,19 +400,21 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
     <div className="space-y-3 pb-28">
       {/* Top Inventory Summary Bar */}
       <div className="bg-gradient-to-r from-blue-700 to-indigo-800 rounded-2xl p-4 text-white shadow-md">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <span className="text-[10px] font-bold text-blue-200 uppercase tracking-wide">
+        <div className="flex items-center justify-between gap-2.5 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <span className="text-[10px] font-bold text-blue-200 uppercase tracking-wide block">
               {lang === 'hi' ? 'गोदाम स्टॉक (Godown Inventory)' : 'Godown Stock Summary'}
             </span>
-            <h2 className="text-xl font-black mt-0.5 tracking-tight">
+            <h2 className="text-xl font-black mt-0.5 tracking-tight whitespace-nowrap">
               {totalGodownBoxes}{' '}
               <span className="text-xs font-normal text-blue-200">
                 {lang === 'hi' ? 'बॉक्स' : 'Boxes'}
               </span>
             </h2>
-            <div className="text-xs text-blue-100 mt-0.5 truncate">
-              {products.length} Products Master • {totalGodownLadi.toLocaleString('en-IN')} Total Ladi (लड़ी)
+            <div className="text-xs text-blue-100 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span className="whitespace-nowrap">{products.length} Products</span>
+              <span>•</span>
+              <span className="whitespace-nowrap">{totalGodownLadi.toLocaleString('en-IN')} Total Ladi</span>
             </div>
           </div>
 
@@ -423,23 +425,23 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                 setAuditScopedIds(undefined);
                 setIsAuditModalOpen(true);
               }}
-              className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs px-3 py-2.5 rounded-xl shadow-md active:scale-95 transition flex items-center gap-1.5"
+              className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs px-2.5 py-2 rounded-xl shadow-md active:scale-95 transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
               title={
                 lang === 'hi'
                   ? 'गोदाम का भौतिक स्टॉक गिनें व मिलान करें'
                   : 'Perform manual physical stock audit & log adjustments'
               }
             >
-              <ClipboardCheck className="w-4 h-4 text-slate-900" />
+              <ClipboardCheck className="w-4 h-4 text-slate-900 shrink-0" />
               <span>{lang === 'hi' ? 'स्टॉक ऑडिट' : 'Stock Audit'}</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenAddProduct}
-              className="bg-white text-blue-900 font-black text-xs px-3 py-2.5 rounded-xl shadow-md active:scale-95 transition flex items-center gap-1"
+              className="bg-white text-blue-900 font-black text-xs px-2.5 py-2 rounded-xl shadow-md active:scale-95 transition flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <Plus className="w-4 h-4 text-blue-600" />
+              <Plus className="w-4 h-4 text-blue-600 shrink-0" />
               <span>{lang === 'hi' ? 'नया आइटम' : 'Add Item'}</span>
             </button>
           </div>
@@ -867,7 +869,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
             <button
               type="button"
               onClick={handleTriggerMergeAction}
-              className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 border ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 whitespace-nowrap shrink-0 transition active:scale-95 border ${
                 isSelectionMode && selectedIds.size >= 2
                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                   : autoDuplicateGroups.length > 0
@@ -880,7 +882,7 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   : 'Merge duplicate or selected stocks'
               }
             >
-              <GitMerge className="w-3.5 h-3.5" />
+              <GitMerge className="w-3.5 h-3.5 shrink-0" />
               <span>{lang === 'hi' ? 'मर्ज' : 'Merge'}</span>
               {isSelectionMode && selectedIds.size >= 2 ? (
                 <span className="px-1.5 py-0.2 rounded-full bg-white text-indigo-700 text-[9px] font-black">
@@ -902,13 +904,13 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   setIsSelectionMode(true);
                 }
               }}
-              className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition active:scale-95 ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 whitespace-nowrap shrink-0 transition active:scale-95 ${
                 isSelectionMode
                   ? 'bg-blue-600 text-white shadow-2xs'
                   : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300'
               }`}
             >
-              <CheckSquare className="w-3.5 h-3.5" />
+              <CheckSquare className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isSelectionMode
                   ? lang === 'hi'
@@ -1351,18 +1353,18 @@ export const InventoryScreen: React.FC<InventoryScreenProps> = ({
                   {/* Right Side: 4 Structured Rows */}
                   <div className="min-w-0 flex-1 flex flex-col justify-between gap-1.5">
                     {/* Row 1: Product Name + Category / Low Stock Badge */}
-                    <div className="flex items-start justify-between gap-1.5">
-                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug break-words">
+                    <div className="flex items-start justify-between gap-1.5 flex-wrap">
+                      <h4 className="text-sm font-extrabold text-slate-900 dark:text-white leading-snug break-words min-w-0">
                         {product.name}
                       </h4>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0 max-w-full">
                         {product.category && (
-                          <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-bold rounded-md">
+                          <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[10px] font-bold rounded-md max-w-[115px] truncate whitespace-nowrap">
                             {product.category}
                           </span>
                         )}
                         {lowStock && (
-                          <span className="px-1.5 py-0.5 bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[9px] font-black rounded-md uppercase">
+                          <span className="px-1.5 py-0.5 bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[9px] font-black rounded-md uppercase whitespace-nowrap">
                             Low
                           </span>
                         )}

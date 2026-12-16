@@ -11,7 +11,6 @@ import {
   AlertTriangle,
   PlusCircle,
   Camera,
-  Share2,
   ChevronRight,
   Clock,
   UserCheck,
@@ -25,7 +24,6 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { shareViaWhatsApp } from '../../utils/printerService';
 
 interface DashboardScreenProps {
   products: Product[];
@@ -153,21 +151,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <h2 className="text-xl font-black mt-0.5 tracking-tight truncate">
               ₹{todaySales.toLocaleString('en-IN')}
             </h2>
-            <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-emerald-100 flex-wrap">
-              <span>{todayBills.length} {lang === 'hi' ? 'बिल' : 'Bills'}</span>
+            <div className="flex items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[11px] text-emerald-100 flex-wrap">
+              <span className="whitespace-nowrap">{todayBills.length} {lang === 'hi' ? 'बिल' : 'Bills'}</span>
               <span>•</span>
               <span
                 onClick={() => onNavigate('reports', 'profit')}
-                className="font-bold text-amber-200 cursor-pointer hover:underline flex items-center gap-0.5"
+                className="font-bold text-amber-200 cursor-pointer hover:underline flex items-center gap-0.5 whitespace-nowrap"
                 title="View Profit Analysis"
               >
                 ₹{Math.round(todayNetProfit).toLocaleString('en-IN')} {lang === 'hi' ? 'शुद्ध मुनाफा' : 'Net'}
-                <ArrowDownRight className="w-2.5 h-2.5 rotate-[-45deg]" />
+                <ArrowDownRight className="w-2.5 h-2.5 rotate-[-45deg] shrink-0" />
               </span>
               {todayExpensesTotal > 0 && (
                 <>
                   <span>•</span>
-                  <span className="text-rose-200 text-[10px]">
+                  <span className="text-rose-200 text-[10px] whitespace-nowrap">
                     -₹{todayExpensesTotal} {lang === 'hi' ? 'खर्च' : 'Exp'}
                   </span>
                 </>
@@ -206,21 +204,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           onClick={() => onNavigate('reports', 'collections')}
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-2xs hover:border-teal-400 cursor-pointer transition active:scale-98"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase leading-tight">
               {lang === 'hi' ? 'आज का कलेक्शन' : "Today's Collection"}
             </span>
-            <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
               <Wallet className="w-4 h-4" />
             </div>
           </div>
           <div className="text-lg font-extrabold text-teal-600 dark:text-teal-400 mt-1">
             ₹{todayCollectedTotal.toLocaleString('en-IN')}
           </div>
-          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium flex items-center justify-between">
-            <span>{todayPaymentsList.length} {lang === 'hi' ? 'जमा भुगतान' : 'part payments'}</span>
-            <span className="text-teal-600 dark:text-teal-400 font-bold hover:underline">
-              {lang === 'hi' ? 'कलेक्शन देखें' : 'View Collections'}
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium flex items-center justify-between gap-x-1.5 gap-y-0.5 flex-wrap">
+            <span className="whitespace-nowrap">{todayPaymentsList.length} {lang === 'hi' ? 'जमा भुगतान' : 'payments'}</span>
+            <span className="text-teal-600 dark:text-teal-400 font-bold hover:underline whitespace-nowrap">
+              {lang === 'hi' ? 'कलेक्शन देखें' : 'View All'}
             </span>
           </div>
         </div>
@@ -230,20 +228,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           onClick={onOpenExpenseModal}
           className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-2xs hover:border-rose-400 cursor-pointer transition active:scale-98"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase leading-tight">
               {lang === 'hi' ? 'आज का खर्च' : "Today's Expense"}
             </span>
-            <div className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+            <div className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
               <ReceiptText className="w-4 h-4" />
             </div>
           </div>
           <div className="text-lg font-extrabold text-rose-600 dark:text-rose-400 mt-1">
             ₹{todayExpensesTotal.toLocaleString('en-IN')}
           </div>
-          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium flex items-center justify-between">
-            <span>{todayExpensesList.length} {lang === 'hi' ? 'खर्च' : 'entries'}</span>
-            <span className="text-rose-600 dark:text-rose-400 font-bold hover:underline">+ {lang === 'hi' ? 'जोड़ें' : 'Add'}</span>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium flex items-center justify-between gap-x-1.5 gap-y-0.5 flex-wrap">
+            <span className="whitespace-nowrap">{todayExpensesList.length} {lang === 'hi' ? 'खर्च' : 'entries'}</span>
+            <span className="text-rose-600 dark:text-rose-400 font-bold hover:underline whitespace-nowrap">+ {lang === 'hi' ? 'जोड़ें' : 'Add'}</span>
           </div>
         </div>
 
@@ -356,12 +354,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('scan')}
-            className="flex flex-col items-center justify-center p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-blue-300"
+            className="flex flex-col items-center justify-center px-1 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-blue-300"
           >
             <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center mb-1">
               <Camera className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 truncate w-full">
+            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap leading-tight">
               {lang === 'hi' ? 'स्कैन' : 'Scan'}
             </span>
           </button>
@@ -370,12 +368,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <button
             type="button"
             onClick={onOpenAddProduct}
-            className="flex flex-col items-center justify-center p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-emerald-300"
+            className="flex flex-col items-center justify-center px-1 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-emerald-300"
           >
             <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mb-1">
               <PlusCircle className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 truncate w-full">
+            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap leading-tight">
               {lang === 'hi' ? 'नया माल' : 'Item'}
             </span>
           </button>
@@ -384,12 +382,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <button
             type="button"
             onClick={onOpenExpenseModal}
-            className="flex flex-col items-center justify-center p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-rose-300"
+            className="flex flex-col items-center justify-center px-1 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-rose-300"
           >
             <div className="w-8 h-8 rounded-lg bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 flex items-center justify-center mb-1">
               <ReceiptText className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 truncate w-full">
+            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap leading-tight">
               {lang === 'hi' ? 'खर्च' : 'Expense'}
             </span>
           </button>
@@ -398,12 +396,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('reports', 'udhar')}
-            className="flex flex-col items-center justify-center p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-amber-300"
+            className="flex flex-col items-center justify-center px-1 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-amber-300"
           >
             <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 flex items-center justify-center mb-1">
               <CreditCard className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 truncate w-full">
+            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap leading-tight">
               {lang === 'hi' ? 'उधार' : 'Udhar'}
             </span>
           </button>
@@ -412,12 +410,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('reports', 'sales')}
-            className="flex flex-col items-center justify-center p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-purple-300"
+            className="flex flex-col items-center justify-center px-1 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-center shadow-2xs active:scale-95 transition hover:border-purple-300"
           >
             <div className="w-8 h-8 rounded-lg bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 flex items-center justify-center mb-1">
               <TrendingUp className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 truncate w-full">
+            <span className="text-[10px] font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap leading-tight">
               {lang === 'hi' ? 'बिक्री' : 'Sales'}
             </span>
           </button>
@@ -426,22 +424,22 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
       {/* Today's Collections Section (Customer Part Payments & Direct Bills) */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
-            <Wallet className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            <span>
+        <div className="flex items-center justify-between gap-2 px-1">
+          <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide flex items-center gap-1.5 min-w-0">
+            <Wallet className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+            <span className="truncate">
               {lang === 'hi'
-                ? "आज का कलेक्शन / वसूली (Today's Collections)"
-                : "Today's Collections (Payments)"}
+                ? 'आज का कलेक्शन / वसूली'
+                : "Today's Collections"}
             </span>
           </h3>
           <button
             type="button"
             onClick={() => onNavigate('reports', 'collections')}
-            className="text-xs font-bold text-teal-700 dark:text-teal-400 flex items-center hover:underline"
+            className="text-xs font-bold text-teal-700 dark:text-teal-400 flex items-center hover:underline shrink-0 whitespace-nowrap"
           >
-            <span>{lang === 'hi' ? 'सभी कलेक्शन देखें' : 'View All Collections'}</span>
-            <ChevronRight className="w-3.5 h-3.5" />
+            <span>{lang === 'hi' ? 'सभी देखें' : 'View All'}</span>
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
 
@@ -489,19 +487,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                           onNavigate('reports', 'collections');
                         }
                       }}
-                      className={`rounded-xl p-3 shadow-2xs flex items-center justify-between cursor-pointer transition active:scale-99 ${
+                      className={`rounded-xl p-3 shadow-2xs flex items-center justify-between gap-2.5 cursor-pointer transition active:scale-99 ${
                         payment.isUdharCollection
                           ? 'bg-orange-50/45 dark:bg-orange-950/25 border-2 border-orange-400 dark:border-orange-500 hover:border-orange-600'
                           : 'bg-white dark:bg-slate-900 border border-teal-100 dark:border-teal-900/40 hover:border-teal-400'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-extrabold text-xs text-slate-900 dark:text-white truncate min-w-0">
                             {payment.customerName || 'Customer'}
                           </span>
                           <span
-                            className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase ${
+                            className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase shrink-0 whitespace-nowrap ${
                               payment.paymentMethod === 'upi'
                                 ? 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300'
                                 : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
@@ -510,41 +508,42 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                             {payment.paymentMethod}
                           </span>
                           {payment.isUdharCollection ? (
-                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-orange-500 text-white">
-                              {lang === 'hi' ? 'उधार वसूली' : 'UDHAR COLLECTION'}
+                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-orange-500 text-white shrink-0 whitespace-nowrap">
+                              {lang === 'hi' ? 'उधार वसूली' : 'UDHAR'}
                             </span>
                           ) : (
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
-                              {lang === 'hi' ? 'सीधा बिल' : 'Direct Bill'}
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 shrink-0 whitespace-nowrap">
+                              {lang === 'hi' ? 'सीधा बिल' : 'Direct'}
                             </span>
                           )}
-                          {payment.billNumber ? (
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                              #{payment.billNumber}
-                            </span>
-                          ) : null}
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                          <span>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+                          <span className="whitespace-nowrap">
                             {new Date(payment.createdAt || payment.date).toLocaleTimeString([], {
                               hour: '2-digit',
                               minute: '2-digit',
                             })}
                           </span>
+                          {payment.billNumber && (
+                            <>
+                              <span>•</span>
+                              <span className="font-medium whitespace-nowrap">#{payment.billNumber}</span>
+                            </>
+                          )}
                           {payment.notes && (
                             <>
                               <span>•</span>
-                              <span className="truncate max-w-[150px] font-semibold text-slate-700 dark:text-slate-300">
-                                📝 "{payment.notes}"
+                              <span className="truncate max-w-[160px] font-semibold text-slate-700 dark:text-slate-300">
+                                📝 {payment.notes}
                               </span>
                             </>
                           )}
                         </div>
                       </div>
 
-                      <div className="text-right shrink-0 pl-2">
+                      <div className="text-right shrink-0">
                         <div
-                          className={`text-sm font-black ${
+                          className={`text-sm font-black whitespace-nowrap ${
                             payment.isUdharCollection
                               ? 'text-orange-600 dark:text-orange-400'
                               : 'text-teal-600 dark:text-teal-400'
@@ -553,7 +552,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                           +₹{payment.amount.toLocaleString('en-IN')}
                         </div>
                         <span
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded inline-block whitespace-nowrap ${
                             payment.isUdharCollection
                               ? 'text-orange-800 dark:text-orange-300 bg-orange-100 dark:bg-orange-950'
                               : 'text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950'
@@ -598,18 +597,18 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
       {/* Recent Bills List (Date-grouped & Collapsible) */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <span>{lang === 'hi' ? 'हाल के बिल (Recent Bills)' : 'Recent Bills'}</span>
+        <div className="flex items-center justify-between gap-2 px-1">
+          <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide flex items-center gap-1.5 min-w-0">
+            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">{lang === 'hi' ? 'हाल के बिल (Recent Bills)' : 'Recent Bills'}</span>
           </h3>
           <button
             type="button"
             onClick={() => onNavigate('reports', 'daily')}
-            className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center hover:underline"
+            className="text-xs font-bold text-emerald-700 dark:text-emerald-400 flex items-center hover:underline shrink-0 whitespace-nowrap"
           >
             <span>{lang === 'hi' ? 'सभी देखें' : 'View All'}</span>
-            <ChevronRight className="w-3.5 h-3.5" />
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
 
@@ -654,7 +653,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                           [group.dateKey]: !prev[group.dateKey],
                         }))
                       }
-                      className="w-full bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white px-3.5 py-2 flex items-center justify-between text-left cursor-pointer hover:opacity-95 transition"
+                      className="w-full bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white px-3.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:opacity-95 transition"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -663,22 +662,22 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-slate-200">
+                        <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full text-slate-200 whitespace-nowrap">
                           {group.items.length} {lang === 'hi' ? 'बिल' : 'Bills'}
                         </span>
-                        <span className="text-xs font-black text-emerald-300">
+                        <span className="text-xs font-black text-emerald-300 whitespace-nowrap">
                           ₹{group.totalAmount.toLocaleString('en-IN')}
                         </span>
                         {isCollapsed ? (
-                          <ChevronDown className="w-4 h-4 text-emerald-200" />
+                          <ChevronDown className="w-4 h-4 text-emerald-200 shrink-0" />
                         ) : (
-                          <ChevronUp className="w-4 h-4 text-emerald-200" />
+                          <ChevronUp className="w-4 h-4 text-emerald-200 shrink-0" />
                         )}
                       </div>
                     </button>
 
                     {!isCollapsed && (
-                      <div className="p-2 space-y-2">
+                      <div className="p-2 space-y-1.5">
                         {group.items.map((bill) => {
                           const isUdhar = bill.paymentMethod === 'udhar';
                           const paid = bill.paidAmount || (bill.isUdharPaid ? bill.totalAmount : 0);
@@ -690,15 +689,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                             <div
                               key={bill.id}
                               onClick={() => onViewBill(bill)}
-                              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-2xs flex items-center justify-between hover:border-emerald-300 dark:hover:border-emerald-700 cursor-pointer transition active:scale-99"
+                              className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-3 py-2.5 shadow-2xs flex items-center justify-between gap-3 hover:border-emerald-300 dark:hover:border-emerald-700 cursor-pointer transition active:scale-[0.99]"
                             >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span className="font-extrabold text-xs text-slate-900 dark:text-white truncate min-w-0">
                                     {bill.customerName || 'Cash Customer'}
                                   </span>
                                   <span
-                                    className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase ${
+                                    className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded uppercase shrink-0 whitespace-nowrap ${
                                       !isUdhar
                                         ? bill.paymentMethod === 'upi'
                                           ? 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300'
@@ -725,14 +724,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                                       : 'Udhar'}
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                                  <span>{bill.billNumber}</span>
-                                  <span>•</span>
-                                  <span>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 leading-tight">
+                                  <span className="font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                    {bill.billNumber}
+                                  </span>
+                                  <span className="text-slate-300 dark:text-slate-600">•</span>
+                                  <span className="whitespace-nowrap">
                                     {bill.items.length} {lang === 'hi' ? 'सामान' : 'items'}
                                   </span>
-                                  <span>•</span>
-                                  <span>
+                                  <span className="text-slate-300 dark:text-slate-600">•</span>
+                                  <span className="whitespace-nowrap">
                                     {new Date(bill.createdAt).toLocaleTimeString([], {
                                       hour: '2-digit',
                                       minute: '2-digit',
@@ -740,8 +741,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                                   </span>
                                   {isPartPaid && (
                                     <>
-                                      <span>•</span>
-                                      <span className="text-teal-600 dark:text-teal-400 font-bold">
+                                      <span className="text-slate-300 dark:text-slate-600">•</span>
+                                      <span className="text-teal-600 dark:text-teal-400 font-bold whitespace-nowrap">
                                         ₹{paid} {lang === 'hi' ? 'जमा' : 'paid'}
                                       </span>
                                     </>
@@ -749,52 +750,42 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-2 pl-2 shrink-0">
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <div className="text-right">
                                   {isPartPaid ? (
                                     <>
-                                      <div className="text-sm font-black text-rose-600 dark:text-rose-400">
+                                      <div className="text-sm font-black text-rose-600 dark:text-rose-400 whitespace-nowrap leading-tight">
                                         ₹{remaining.toLocaleString('en-IN')}
                                       </div>
-                                      <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 block">
+                                      <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 block whitespace-nowrap">
                                         {lang === 'hi'
                                           ? `बाकी (कुल ₹${bill.totalAmount})`
-                                          : `Due (Total ₹${bill.totalAmount})`}
+                                          : `Due (₹${bill.totalAmount})`}
                                       </span>
                                     </>
                                   ) : isUdhar && !isFullyPaid ? (
                                     <>
-                                      <div className="text-sm font-black text-rose-600 dark:text-rose-400">
+                                      <div className="text-sm font-black text-rose-600 dark:text-rose-400 whitespace-nowrap leading-tight">
                                         ₹{bill.totalAmount.toLocaleString('en-IN')}
                                       </div>
-                                      <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400 block">
+                                      <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400 block whitespace-nowrap">
                                         {lang === 'hi' ? 'पूरा बकाया' : 'Pending'}
                                       </span>
                                     </>
                                   ) : (
                                     <>
-                                      <div className="text-sm font-black text-slate-900 dark:text-white">
+                                      <div className="text-sm font-black text-slate-900 dark:text-white whitespace-nowrap leading-tight">
                                         ₹{bill.totalAmount.toLocaleString('en-IN')}
                                       </div>
                                       {isUdhar && isFullyPaid && (
-                                        <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 block">
+                                        <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 block whitespace-nowrap">
                                           {lang === 'hi' ? 'चुकता' : 'Cleared'}
                                         </span>
                                       )}
                                     </>
                                   )}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    shareViaWhatsApp(bill, settings);
-                                  }}
-                                  className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 hover:bg-emerald-100 dark:hover:bg-emerald-900 transition"
-                                  title="Share on WhatsApp"
-                                >
-                                  <Share2 className="w-4 h-4" />
-                                </button>
+                                <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
                               </div>
                             </div>
                           );

@@ -116,7 +116,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       const url = URL.createObjectURL(blob);
 
       const dateStamp = new Date().toISOString().split('T')[0];
-      const safeShop = (formData.shopName || 'Dukan-Vyapaar')
+      const safeShop = (formData.shopName || 'ShopSync')
         .replace(/[^a-zA-Z0-9-_]/g, '-')
         .replace(/-+/g, '-')
         .slice(0, 28);

@@ -584,6 +584,19 @@ function renderInvoiceBlock(
   // Ensure footer starts after both the right totals column and left QR block
   y = Math.max(y, qrBottomY);
 
+  const cleanNote = sanitizePdfText(bill.padNotes, '');
+  if (cleanNote) {
+    y += isHalfPage ? 1.5 : 2.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(isHalfPage ? 6.5 : 7.5);
+    doc.setTextColor(51, 65, 85);
+    const wrappedNote: string[] = doc.splitTextToSize(`Note: ${cleanNote}`, rightX - leftX);
+    wrappedNote.forEach((lineStr) => {
+      doc.text(lineStr, leftX, y);
+      y += isHalfPage ? 2.8 : 3.5;
+    });
+  }
+
   // 8. Footer Notes (Centered)
   y += isHalfPage ? 1.5 : 3;
   doc.setFont('helvetica', 'normal');

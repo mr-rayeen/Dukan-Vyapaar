@@ -79,7 +79,16 @@ import {
   Upload,
   Loader2,
   MapPin,
+  Eye,
+  EyeOff,
+  StickyNote,
+  Edit3,
 } from 'lucide-react';
+import {
+  getNextInvoiceNumber,
+  getStoredNextInvoiceNumber,
+  saveNextInvoiceNumber,
+} from '../../utils/invoiceNumberUtils';
 
 interface BillingScreenProps {
   products: Product[];
@@ -146,7 +155,11 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [cart, setCart] = useState<BillItem[]>(() =>
-    Array.isArray(initialCartDraft.cart) ? initialCartDraft.cart : []
+    Array.isArray(initialCartDraft.cart)
+      ? initialCartDraft.cart.filter(
+          (it) => (it.cartonQty || 0) * (it.packSize || 1) + (it.pieceQty || 0) > 0
+        )
+      : []
   );
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [isCartSearchOpen, setIsCartSearchOpen] = useState<boolean>(false);
@@ -318,9 +331,16 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     () => setSelectedBulkProductIds([]),
     72
   );
+  const handleCloseCart = () => {
+    setCart((prev) =>
+      prev.filter((it) => (it.cartonQty || 0) * (it.packSize || 1) + (it.pieceQty || 0) > 0)
+    );
+    setIsCartOpen(false);
+  };
+
   useBackHandler(
     isCartOpen,
-    () => setIsCartOpen(false),
+    handleCloseCart,
     65
   );
   useBackHandler(
@@ -371,6 +391,10 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     initialCartDraft.alreadyPaidMethod || 'cash'
   );
   const [padNotes, setPadNotes] = useState<string>(() => initialCartDraft.padNotes || '');
+  const [isCartNoteOpen, setIsCartNoteOpen] = useState<boolean>(() =>
+    Boolean(initialCartDraft.padNotes?.trim())
+  );
+  const [expandedMixBoxIds, setExpandedMixBoxIds] = useState<Record<string, boolean>>({});
 
   // Persist active cart and billing draft to localStorage so items stay in cart even if app is closed or reopened
   useEffect(() => {
@@ -428,14 +452,47 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     padNotes,
   ]);
 
-  // Auto-generate Bill Number based on timestamp / random sequence
-  const [billSeq, setBillSeq] = useState(() => Math.floor(1000 + Math.random() * 9000));
+  // Persistent editable Invoice Number with smart series auto-increment (e.g. INV-2026-D56 -> D57 ... D100 -> F01)
+  const [invoiceNumber, setInvoiceNumber] = useState<string>(
+    () =>
+      getStoredNextInvoiceNumber() ||
+      `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`
+  );
+  const [isEditingInvoiceNo, setIsEditingInvoiceNo] = useState<boolean>(false);
+  const [invoiceNoDraft, setInvoiceNoDraft] = useState<string>('');
+
   const currentBillNumber = useMemo(() => {
     if (isOldPadBill) {
-      return customPadBillNo.trim() || `PAD-${new Date().getFullYear()}-${billSeq}`;
+      if (customPadBillNo.trim()) return customPadBillNo.trim();
+      return /^INV-/i.test(invoiceNumber)
+        ? invoiceNumber.replace(/^INV-/i, 'PAD-')
+        : `PAD-${invoiceNumber}`;
     }
-    return `INV-${new Date().getFullYear()}-${billSeq}`;
-  }, [isOldPadBill, customPadBillNo, billSeq]);
+    return invoiceNumber;
+  }, [isOldPadBill, customPadBillNo, invoiceNumber]);
+
+  const handleOpenEditInvoiceNo = () => {
+    setInvoiceNoDraft(invoiceNumber);
+    setIsEditingInvoiceNo(true);
+  };
+
+  const handleSaveInvoiceNo = () => {
+    const trimmed = invoiceNoDraft.trim();
+    if (!trimmed) {
+      setIsEditingInvoiceNo(false);
+      return;
+    }
+    setInvoiceNumber(trimmed);
+    saveNextInvoiceNumber(trimmed);
+    setIsEditingInvoiceNo(false);
+    showToast({
+      type: 'success',
+      title: lang === 'hi' ? 'इनवॉइस नंबर सेव हो गया' : 'Invoice Number Updated',
+      message: `${trimmed} • ${lang === 'hi' ? 'अगला बिल' : 'Next'}: ${getNextInvoiceNumber(trimmed)}`,
+      duration: 2000,
+      groupKey: 'invoice-no-edit',
+    });
+  };
 
   // Switch between Normal Bill and Old Pad Udhar Bill mode
   const handleToggleOldPadMode = (enablePadMode: boolean) => {
@@ -516,6 +573,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         title: lang === 'hi' ? 'कार्ट में मात्रा बढ़ाई गई' : 'Updated Qty in Cart',
         message: `${product.name} (${item.cartonQty > 0 ? `${item.cartonQty} Box + ` : ''}${newPieceQty} Ladi)`,
         duration: 1400,
+        groupKey: 'cart-qty',
       });
     } else {
       const cartonQty = 0;
@@ -547,6 +605,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         title: lang === 'hi' ? 'बिल कार्ट में जोड़ा गया' : 'Added to Bill Cart',
         message: product.name,
         duration: 1500,
+        groupKey: 'cart-qty',
       });
     }
 
@@ -601,6 +660,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         title: lang === 'hi' ? '+1 बॉक्स कार्ट में जोड़ा गया' : 'Added +1 Box to Cart',
         message: `${product.name} (${newCartonQty} Box${item.pieceQty > 0 ? ` + ${item.pieceQty} Ladi` : ''})`,
         duration: 1400,
+        groupKey: 'cart-qty',
       });
     } else {
       if (!isOldPadBill && product.totalPieces < product.packSize) {
@@ -642,6 +702,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         title: lang === 'hi' ? '1 बॉक्स कार्ट में जोड़ा गया' : 'Added 1 Box to Cart',
         message: `${product.name} (1 Box = ${product.packSize} Ladi)`,
         duration: 1500,
+        groupKey: 'cart-qty',
       });
     }
     if (!cartSchemeFreeProductId) {
@@ -735,6 +796,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         title: lang === 'hi' ? 'कार्ट से आइटम हटाया गया' : 'Removed from Cart',
         message: removed.productName,
         duration: 1500,
+        groupKey: 'cart-qty',
       });
     }
   };
@@ -2081,9 +2143,15 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
       setDirectPadTotal('');
       setAlreadyPaidOnPad('');
       setPadNotes('');
+      setIsCartNoteOpen(false);
       setErrorMessage(null);
       setIsCartOpen(false);
-      setBillSeq(Math.floor(1000 + Math.random() * 9000));
+      if (!customPadBillNo.trim()) {
+        const nextInv = getNextInvoiceNumber(invoiceNumber);
+        setInvoiceNumber(nextInv);
+        saveNextInvoiceNumber(nextInv);
+      }
+      setIsEditingInvoiceNo(false);
       try {
         localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
       } catch {
@@ -2211,7 +2279,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
               },
             ]
           : undefined,
-      padNotes: smartSettleLedgerNote,
+      padNotes: [padNotes.trim(), smartSettleLedgerNote].filter(Boolean).join(' • ') || undefined,
       createdAt: billCreatedIso,
     };
 
@@ -2242,12 +2310,17 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
     setCustomerPhone('');
     setCustomerAddress('');
     setDiscount(0);
+    setPadNotes('');
+    setIsCartNoteOpen(false);
     setPadBillDate(getTodayDateInput());
     setIsSmartSettleEnabled(false);
     setSmartSettleWaiver(0);
     setErrorMessage(null);
     setIsCartOpen(false);
-    setBillSeq(Math.floor(1000 + Math.random() * 9000));
+    const nextInv = getNextInvoiceNumber(invoiceNumber);
+    setInvoiceNumber(nextInv);
+    saveNextInvoiceNumber(nextInv);
+    setIsEditingInvoiceNo(false);
     try {
       localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
     } catch {
@@ -2569,15 +2642,57 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                 ? 'नया बिल'
                 : 'New Bill'}
             </h2>
-            <span
-              className={`text-[11px] font-bold px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
-                isOldPadBill
-                  ? 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800'
-                  : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200 dark:border-emerald-800'
-              }`}
-            >
-              {currentBillNumber}
-            </span>
+            {isEditingInvoiceNo ? (
+              <div className="flex items-center gap-1 flex-wrap">
+                <input
+                  type="text"
+                  value={invoiceNoDraft}
+                  onChange={(e) => setInvoiceNoDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveInvoiceNo();
+                    if (e.key === 'Escape') setIsEditingInvoiceNo(false);
+                  }}
+                  autoFocus
+                  placeholder="INV-2026-D56"
+                  className="w-32 bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-600 rounded-md px-2 py-0.5 text-[11px] font-black text-slate-900 dark:text-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveInvoiceNo}
+                  className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center"
+                  title={lang === 'hi' ? 'सेव करें' : 'Save'}
+                >
+                  <Check className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingInvoiceNo(false)}
+                  className="px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black flex items-center justify-center"
+                  title={lang === 'hi' ? 'रद्द करें' : 'Cancel'}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+                {invoiceNoDraft.trim() && (
+                  <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                    {lang === 'hi' ? 'अगला:' : 'Next:'} {getNextInvoiceNumber(invoiceNoDraft)}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleOpenEditInvoiceNo}
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-md border shrink-0 whitespace-nowrap flex items-center gap-1 transition active:scale-95 ${
+                  isOldPadBill
+                    ? 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800 hover:bg-amber-100'
+                    : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                }`}
+                title={lang === 'hi' ? 'इनवॉइस नंबर बदलें (Click to Edit)' : 'Click to edit Invoice Number'}
+              >
+                <span>{currentBillNumber}</span>
+                <Edit3 className="w-2.5 h-2.5 opacity-75" />
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -3380,12 +3495,21 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (cartItem.pieceQty > 1 || cartItem.cartonQty > 0) {
-                            handleUpdateItemQty(
-                              product.id,
-                              cartItem.cartonQty,
-                              Math.max(0, cartItem.pieceQty - 1)
-                            );
+                          if (cartItem.pieceQty > 0) {
+                            const nextPiece = cartItem.pieceQty - 1;
+                            if (nextPiece <= 0 && cartItem.cartonQty <= 0) {
+                              handleRemoveFromCart(product.id);
+                            } else {
+                              handleUpdateItemQty(product.id, cartItem.cartonQty, nextPiece);
+                            }
+                          } else if (cartItem.cartonQty > 0) {
+                            const nextCarton = cartItem.cartonQty - 1;
+                            const nextPiece = Math.max(0, product.packSize - 1);
+                            if (nextCarton <= 0 && nextPiece <= 0) {
+                              handleRemoveFromCart(product.id);
+                            } else {
+                              handleUpdateItemQty(product.id, nextCarton, nextPiece);
+                            }
                           } else {
                             handleRemoveFromCart(product.id);
                           }
@@ -3839,7 +3963,7 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                       <div className="flex items-center gap-2 min-w-0">
                         <button
                           type="button"
-                          onClick={() => setIsCartOpen(false)}
+                          onClick={handleCloseCart}
                           className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-center shrink-0 active:scale-95"
                           title={lang === 'hi' ? 'वापस बिलिंग लिस्ट पर जाएं' : 'Back to Billing List'}
                         >
@@ -3914,6 +4038,8 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                 setCartSchemeFreeQty(0);
                                 setCartSchemeFreePouchQty(0);
                                 setIsCartSchemeOpen(false);
+                                setPadNotes('');
+                                setIsCartNoteOpen(false);
                                 try {
                                   localStorage.removeItem(CART_DRAFT_STORAGE_KEY);
                                 } catch {
@@ -4233,15 +4359,14 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                     (acc, i) => acc + i.pieceQty,
                                     0
                                   );
-                                  const breakdownStr = box.items
-                                    .map((i) => `${i.productName} ${i.pieceQty}`)
-                                    .join(', ');
                                   const autoSum = Math.round(
                                     box.items.reduce(
                                       (acc, i) => acc + i.pieceQty * i.originalPiecePrice,
                                       0
                                     )
                                   );
+
+                                  const isBoxExpanded = Boolean(expandedMixBoxIds[box.id]);
 
                                   return (
                                     <div
@@ -4271,12 +4396,39 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                               </span>
                                             )}
                                           </div>
-                                          <p className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 mt-1 leading-snug">
-                                            ({breakdownStr})
-                                          </p>
                                         </div>
 
                                         <div className="flex items-center gap-1 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedMixBoxIds((prev) => ({
+                                                ...prev,
+                                                [box.id]: !prev[box.id],
+                                              }))
+                                            }
+                                            className={`p-1.5 rounded-lg border transition flex items-center justify-center ${
+                                              isBoxExpanded
+                                                ? 'bg-violet-600 text-white border-violet-600'
+                                                : 'bg-violet-50 dark:bg-violet-950/70 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-700 hover:bg-violet-100'
+                                            }`}
+                                            title={
+                                              isBoxExpanded
+                                                ? lang === 'hi'
+                                                  ? 'बॉक्स के आइटम छुपाएं'
+                                                  : 'Hide packed items'
+                                                : lang === 'hi'
+                                                ? 'बॉक्स में क्या-क्या है देखें'
+                                                : 'View packed items in box'
+                                            }
+                                            aria-label="View items in Mix Box"
+                                          >
+                                            {isBoxExpanded ? (
+                                              <EyeOff className="w-3.5 h-3.5" />
+                                            ) : (
+                                              <Eye className="w-3.5 h-3.5" />
+                                            )}
+                                          </button>
                                           <button
                                             type="button"
                                             onClick={() =>
@@ -4300,6 +4452,33 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                           </button>
                                         </div>
                                       </div>
+
+                                      {/* Packed Items Preview (Only shown when Eye icon is toggled!) */}
+                                      {isBoxExpanded && (
+                                        <div className="rounded-lg bg-violet-50/80 dark:bg-violet-950/40 border border-violet-200/80 dark:border-violet-800/70 px-2.5 py-2 space-y-1">
+                                          <div className="text-[10px] font-black text-violet-800 dark:text-violet-300 flex items-center justify-between">
+                                            <span>
+                                              {lang === 'hi'
+                                                ? `बॉक्स में पैक आइटम (${box.items.length}):`
+                                                : `Packed Items (${box.items.length}):`}
+                                            </span>
+                                            <span>{boxPackedLadi} Ladi</span>
+                                          </div>
+                                          <div className="flex flex-wrap gap-1">
+                                            {box.items.map((comp) => (
+                                              <span
+                                                key={comp.productId}
+                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-700 text-[10px] font-bold text-slate-800 dark:text-slate-200"
+                                              >
+                                                <span>{comp.productName}</span>
+                                                <span className="font-black text-violet-700 dark:text-violet-300">
+                                                  ×{comp.pieceQty}L
+                                                </span>
+                                              </span>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
 
                                       {/* Custom Box Rate inline editor */}
                                       <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
@@ -4350,7 +4529,28 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             </div>
                           )}
 
-                          {/* Cart Items List: Product Image on Left + Smooth Full-Card Tap & Hold Selection + Ladi Qty @price [Counter] [Total] */}
+                          {/* Cart Items List: Hides items 100% packed inside Mix Boxes so unpacked loose items are clearly visible! */}
+                          {(() => {
+                            const visibleLooseCount = cart.filter((it) => {
+                              const tot = it.cartonQty * it.packSize + it.pieceQty;
+                              const packed = Math.min(
+                                tot,
+                                packedLadiByProductMap.get(it.productId) || 0
+                              );
+                              return tot - packed > 0;
+                            }).length;
+
+                            if (mixBoxes.length > 0 && visibleLooseCount === 0) {
+                              return (
+                                <div className="rounded-xl border border-dashed border-violet-300 dark:border-violet-700/80 bg-violet-50/40 dark:bg-violet-950/20 px-3 py-2 text-center text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                                  {lang === 'hi'
+                                    ? 'सभी आइटम ऊपर Mix Box में पैक हैं (बॉक्स के अंदर देखने के लिए 👁️ आइकन दबाएं)'
+                                    : 'All cart items are packed in Mix Box(es) above (tap 👁️ on a box to inspect)'}
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
                           <div className="space-y-2">
                             {cart.map((item) => {
                               const product = products.find((p) => p.id === item.productId);
@@ -4374,6 +4574,12 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                 0,
                                 itemTotalLadi - packedInMixBoxLadi
                               );
+
+                              // Only hide items that are genuinely packed inside Mix Boxes (never hide 0-qty items mid-edit!)
+                              if (packedInMixBoxLadi > 0 && looseUnpackedLadi <= 0) {
+                                return null;
+                              }
+
                               const looseUnpackedAmount = Math.round(
                                 looseUnpackedLadi * getEffectiveCartItemLadiPrice(item)
                               );
@@ -4392,7 +4598,14 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                 item.cartonQty > 0 || Boolean(boxStepperOpenMap[item.productId]);
                               const isBulkSelected = selectedBulkProductIds.includes(item.productId);
                               const isPressingThis = pressingProductId === item.productId;
-                              const ladiRowTotal = Math.round(item.pieceQty * item.piecePrice);
+                              const displayedLoosePieceQty =
+                                item.cartonQty === 0 && packedInMixBoxLadi > 0
+                                  ? looseUnpackedLadi
+                                  : item.pieceQty;
+                              const ladiRowTotal =
+                                item.cartonQty === 0 && packedInMixBoxLadi > 0
+                                  ? Math.round(displayedLoosePieceQty * item.piecePrice)
+                                  : Math.round(item.pieceQty * item.piecePrice);
                               const boxRowTotal = Math.round(item.cartonQty * item.cartonPrice);
 
                               return (
@@ -4502,13 +4715,9 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                         {packedInMixBoxLadi > 0 && (
                                           <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                                             <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/80 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-800">
-                                              {looseUnpackedLadi > 0
-                                                ? lang === 'hi'
-                                                  ? `📦 ${packedInMixBoxLadi} लड़ी Mix Box में • 🧾 ${looseUnpackedLadi} लड़ी अलग बिल (₹${looseUnpackedAmount})`
-                                                  : `📦 ${packedInMixBoxLadi}L in Mix Box • 🧾 ${looseUnpackedLadi}L Separate (₹${looseUnpackedAmount})`
-                                                : lang === 'hi'
-                                                ? `📦 सभी ${packedInMixBoxLadi} लड़ी Mix Box में पैक`
-                                                : `📦 All ${packedInMixBoxLadi} Ladi Packed in Mix Box`}
+                                              {lang === 'hi'
+                                                ? `📦 +${packedInMixBoxLadi} लड़ी Box में • अलग: ${looseUnpackedLadi} लड़ी (₹${looseUnpackedAmount})`
+                                                : `📦 +${packedInMixBoxLadi}L in Box • Loose: ${looseUnpackedLadi}L (₹${looseUnpackedAmount})`}
                                             </span>
                                           </div>
                                         )}
@@ -4571,7 +4780,26 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          handleRemoveFromCart(item.productId);
+                                          if (packedInMixBoxLadi > 0) {
+                                            // Keep only packed Mix Box portion, remove unpacked loose portion cleanly
+                                            handleUpdateItemQty(
+                                              item.productId,
+                                              0,
+                                              packedInMixBoxLadi
+                                            );
+                                            showToast({
+                                              type: 'info',
+                                              title:
+                                                lang === 'hi'
+                                                  ? 'खुली लड़ी हटाई गई'
+                                                  : 'Removed Unpacked Loose Qty',
+                                              message: `${item.productName} (${packedInMixBoxLadi} Ladi Mix Box में सुरक्षित)`,
+                                              duration: 1500,
+                                              groupKey: 'cart-qty',
+                                            });
+                                          } else {
+                                            handleRemoveFromCart(item.productId);
+                                          }
                                         }}
                                         className="p-1 text-slate-400 hover:text-rose-600 rounded"
                                       >
@@ -4609,11 +4837,22 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                           type="button"
                                           onClick={(e) => {
                                             e.stopPropagation();
-                                            handleUpdateItemQty(
-                                              item.productId,
-                                              item.cartonQty,
-                                              Math.max(0, item.pieceQty - 1)
-                                            );
+                                            const minFloor =
+                                              item.cartonQty === 0 ? packedInMixBoxLadi : 0;
+                                            const nextPiece = Math.max(minFloor, item.pieceQty - 1);
+                                            if (
+                                              packedInMixBoxLadi === 0 &&
+                                              nextPiece <= 0 &&
+                                              item.cartonQty <= 0
+                                            ) {
+                                              handleRemoveFromCart(item.productId);
+                                            } else {
+                                              handleUpdateItemQty(
+                                                item.productId,
+                                                item.cartonQty,
+                                                nextPiece
+                                              );
+                                            }
                                           }}
                                           className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-black text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
                                         >
@@ -4622,16 +4861,33 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                         <input
                                           type="number"
                                           min="0"
-                                          value={item.pieceQty === 0 ? '' : item.pieceQty}
+                                          value={
+                                            displayedLoosePieceQty === 0
+                                              ? ''
+                                              : displayedLoosePieceQty
+                                          }
                                           placeholder="0"
                                           onClick={(e) => e.stopPropagation()}
-                                          onChange={(e) =>
+                                          onChange={(e) => {
+                                            const rawVal = Math.max(
+                                              0,
+                                              parseInt(e.target.value) || 0
+                                            );
+                                            const nextPiece =
+                                              item.cartonQty === 0 && packedInMixBoxLadi > 0
+                                                ? packedInMixBoxLadi + rawVal
+                                                : rawVal;
                                             handleUpdateItemQty(
                                               item.productId,
                                               item.cartonQty,
-                                              parseInt(e.target.value) || 0
-                                            )
-                                          }
+                                              nextPiece
+                                            );
+                                          }}
+                                          onBlur={() => {
+                                            if (item.cartonQty <= 0 && item.pieceQty <= 0) {
+                                              handleRemoveFromCart(item.productId);
+                                            }
+                                          }}
                                           className="w-12 text-center font-black text-sm bg-emerald-50/70 dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800 rounded-lg py-0.5 text-emerald-900 dark:text-emerald-200 focus:outline-none"
                                         />
                                         <button
@@ -4687,16 +4943,24 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                             onClick={(e) => {
                                               e.stopPropagation();
                                               const nextBox = Math.max(0, item.cartonQty - 1);
-                                              handleUpdateItemQty(
-                                                item.productId,
-                                                nextBox,
-                                                item.pieceQty
-                                              );
-                                              if (nextBox === 0) {
-                                                setBoxStepperOpenMap((prev) => ({
-                                                  ...prev,
-                                                  [item.productId]: false,
-                                                }));
+                                              if (
+                                                packedInMixBoxLadi === 0 &&
+                                                nextBox <= 0 &&
+                                                item.pieceQty <= 0
+                                              ) {
+                                                handleRemoveFromCart(item.productId);
+                                              } else {
+                                                handleUpdateItemQty(
+                                                  item.productId,
+                                                  nextBox,
+                                                  item.pieceQty
+                                                );
+                                                if (nextBox === 0) {
+                                                  setBoxStepperOpenMap((prev) => ({
+                                                    ...prev,
+                                                    [item.productId]: false,
+                                                  }));
+                                                }
                                               }
                                             }}
                                             className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 font-black text-slate-700 dark:text-slate-200 flex items-center justify-center text-sm active:scale-95"
@@ -5211,9 +5475,82 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                             )}
                           </div>
 
-                          {/* Customer Details + Compact Bill Date Option + Wide Customer Name + Contact + Address */}
+                          {/* Customer Details + Editable Invoice No + Compact Bill Date + Note Icon + Customer Info */}
                           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 space-y-2 bg-slate-50/40 dark:bg-slate-800/30">
-                            {/* Compact Bill Date Row (Takes minimal space, right at top of Customer & Bill details) */}
+                            {/* Invoice Number Row inside Customer Details (Clean, clickable to edit with auto-increment preview) */}
+                            <div className="pb-1.5 border-b border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                              {isEditingInvoiceNo ? (
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <FileText className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+                                      {lang === 'hi' ? 'बिल नं.:' : 'Invoice No:'}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      value={invoiceNoDraft}
+                                      onChange={(e) => setInvoiceNoDraft(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') handleSaveInvoiceNo();
+                                        if (e.key === 'Escape') setIsEditingInvoiceNo(false);
+                                      }}
+                                      autoFocus
+                                      placeholder="INV-2026-D56"
+                                      className="flex-1 min-w-0 bg-white dark:bg-slate-900 border border-emerald-400 dark:border-emerald-600 rounded-lg px-2 py-1 text-xs font-black text-slate-900 dark:text-white focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={handleSaveInvoiceNo}
+                                      className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      <span>{lang === 'hi' ? 'सेव' : 'Save'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsEditingInvoiceNo(false)}
+                                      className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-black shrink-0"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                  {invoiceNoDraft.trim() && (
+                                    <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 pl-5">
+                                      ➔ {lang === 'hi' ? 'अगला ऑटो नंबर:' : 'Next auto number:'}{' '}
+                                      {getNextInvoiceNumber(invoiceNoDraft)}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <FileText className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                                      {lang === 'hi' ? 'इनवॉइस नंबर:' : 'Invoice No:'}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={handleOpenEditInvoiceNo}
+                                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-black flex items-center gap-1.5 transition active:scale-95 ${
+                                      isOldPadBill
+                                        ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
+                                        : 'bg-white dark:bg-slate-900 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50'
+                                    }`}
+                                    title={
+                                      lang === 'hi'
+                                        ? 'इनवॉइस नंबर एडिट करने के लिए टैप करें'
+                                        : 'Tap to edit Invoice Number'
+                                    }
+                                  >
+                                    <span>{currentBillNumber}</span>
+                                    <Edit3 className="w-3 h-3 opacity-75" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Compact Bill Date Row (Takes minimal space, right below Invoice No) */}
                             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70 dark:border-slate-800">
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -5246,6 +5583,27 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   }
                                   className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-800 dark:text-white focus:outline-none focus:border-emerald-500"
                                 />
+                                {/* Compact Bill Note Icon Button */}
+                                <button
+                                  type="button"
+                                  onClick={() => setIsCartNoteOpen((prev) => !prev)}
+                                  className={`relative p-1.5 rounded-lg border transition flex items-center justify-center shrink-0 active:scale-95 ${
+                                    isCartNoteOpen || padNotes.trim()
+                                      ? 'bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-amber-300 hover:text-amber-600'
+                                  }`}
+                                  title={
+                                    lang === 'hi'
+                                      ? 'बिल पर नोट जोड़ें (Note)'
+                                      : 'Add Bill Note / Remark'
+                                  }
+                                  aria-label="Add bill note"
+                                >
+                                  <StickyNote className="w-3.5 h-3.5" />
+                                  {padNotes.trim() && (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
+                                  )}
+                                </button>
                               </div>
                             </div>
                             <div className="space-y-2">
@@ -5309,6 +5667,33 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
                                   />
                                 </div>
                               </div>
+
+                              {/* Collapsible Compact Bill Note Input (toggled via Note icon) */}
+                              {(isCartNoteOpen || padNotes.trim() !== '') && (
+                                <div className="relative">
+                                  <StickyNote className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    placeholder={
+                                      lang === 'hi'
+                                        ? 'बिल पर कोई नोट या रिमार्क लिखें (Optional)...'
+                                        : 'Add optional bill note / remark...'
+                                    }
+                                    value={padNotes}
+                                    onChange={(e) => setPadNotes(e.target.value)}
+                                    className="w-full bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 rounded-xl pl-9 pr-7 py-2 text-xs font-semibold text-slate-800 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
+                                  />
+                                  {padNotes && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPadNotes('')}
+                                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             {isOldPadBill ? (
@@ -6433,9 +6818,13 @@ export const BillingScreen: React.FC<BillingScreenProps> = ({
         totalCartValue={subtotal}
         isOldPadBill={isOldPadBill}
         onAddLadiToCart={(prod) => handleAddToCart(prod)}
-        onUpdateLadiQty={(prodId, boxQty, ladiQty) =>
-          handleUpdateItemQty(prodId, boxQty, ladiQty)
-        }
+        onUpdateLadiQty={(prodId, boxQty, ladiQty) => {
+          if (boxQty <= 0 && ladiQty <= 0) {
+            handleRemoveFromCart(prodId);
+          } else {
+            handleUpdateItemQty(prodId, boxQty, ladiQty);
+          }
+        }}
         onRemoveFromCart={(prodId) => handleRemoveFromCart(prodId)}
         onOpenCartDrawer={() => setIsCartOpen(true)}
         initialSelectedProduct={catalogueInitialProduct}

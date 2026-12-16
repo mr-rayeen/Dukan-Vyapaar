@@ -964,26 +964,32 @@ export const SalesReportSection: React.FC<SalesReportSectionProps> = ({
                               onClick={() => onViewBill && onViewBill(b)}
                               className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 cursor-pointer transition flex items-center justify-between gap-2"
                             >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center gap-1.5 min-w-0">
                                   <FileText className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                  <span className="font-black text-xs text-slate-900 dark:text-white truncate">
+                                  <span className="font-black text-xs text-slate-900 dark:text-white truncate min-w-0">
                                     {b.customerName || 'Cash Customer'}
                                   </span>
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap">
                                     {b.paymentMethod}
                                   </span>
                                 </div>
-                                <span className="text-[10px] text-slate-500 block mt-0.5">
-                                  {new Date(b.createdAt).toLocaleTimeString('en-IN', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}{' '}
-                                  • {b.billNumber} • {b.items.length}{' '}
-                                  {lang === 'hi' ? 'आइटम' : 'Items'}
-                                </span>
+                                <div className="text-[10px] text-slate-500 flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+                                  <span className="whitespace-nowrap">
+                                    {new Date(b.createdAt).toLocaleTimeString('en-IN', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>
+                                  <span>•</span>
+                                  <span className="font-mono whitespace-nowrap">{b.billNumber}</span>
+                                  <span>•</span>
+                                  <span className="whitespace-nowrap">
+                                    {b.items.length} {lang === 'hi' ? 'आइटम' : 'Items'}
+                                  </span>
+                                </div>
                               </div>
-                              <span className="font-black text-xs text-slate-900 dark:text-white shrink-0">
+                              <span className="font-black text-xs text-slate-900 dark:text-white shrink-0 whitespace-nowrap">
                                 ₹{b.totalAmount.toLocaleString('en-IN')}
                               </span>
                             </div>

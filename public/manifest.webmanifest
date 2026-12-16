@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "DukaanVyapar - Billing & Pack Stock",
-  "short_name": "DukaanVyapar",
+  "name": "ShopSync - Billing & Pack Stock",
+  "short_name": "ShopSync",
   "description": "Mobile shopkeeper billing & carton-piece inventory app with camera OCR",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#10b981",
+  "background_color": "#000314",
+  "theme_color": "#2563eb",
   "orientation": "portrait",
   "icons": [
     {
@@ -21,6 +21,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icon.svg",

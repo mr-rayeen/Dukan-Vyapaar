@@ -1158,18 +1158,18 @@ _Generated via Store POS & Inventory_`;
                     key={day.dateKey}
                     className="p-2.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl flex items-center justify-between gap-2 text-xs"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="font-black text-slate-900 dark:text-white">
                         {day.label}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1.5">
-                        <span>{day.billsCount} bills</span>
+                      <div className="text-[10px] text-slate-400 mt-0.5 flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+                        <span className="whitespace-nowrap">{day.billsCount} bills</span>
                         <span>•</span>
-                        <span className="text-emerald-600 font-bold">Sale: ₹{day.revenue}</span>
+                        <span className="text-emerald-600 font-bold whitespace-nowrap">Sale: ₹{day.revenue}</span>
                         <span>•</span>
-                        <span className="text-blue-500 font-bold">Buy: ₹{Math.round(day.cogs)}</span>
+                        <span className="text-blue-500 font-bold whitespace-nowrap">Buy: ₹{Math.round(day.cogs)}</span>
                         <span>•</span>
-                        <span className="text-rose-600 font-bold">Exp: ₹{day.expenses}</span>
+                        <span className="text-rose-600 font-bold whitespace-nowrap">Exp: ₹{day.expenses}</span>
                       </div>
                     </div>
 

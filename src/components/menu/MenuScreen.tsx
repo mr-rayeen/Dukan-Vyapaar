@@ -108,7 +108,7 @@ export const MenuScreen: React.FC<MenuScreenProps> = ({
                 {lang === 'hi' ? 'दुकान प्रोफाइल (Profile)' : 'Shop Profile'}
               </span>
               <h3 className="text-base font-black text-white truncate mt-1">
-                {settings.shopName || 'Vyapar Box'}
+                {settings.shopName || 'ShopSync'}
               </h3>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-emerald-100/90 font-semibold mt-0.5">
                 {settings.phone && (

@@ -1255,19 +1255,19 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
                               key={bill.id}
                               className="p-3.5 hover:bg-slate-50/60 dark:hover:bg-slate-800/50 transition space-y-2"
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
+                              <div className="flex items-start justify-between gap-2.5">
+                                <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-black text-xs text-slate-900 dark:text-white">
+                                    <span className="font-black text-xs text-slate-900 dark:text-white whitespace-nowrap">
                                       #{bill.billNumber}
                                     </span>
                                     {bill.isEdited && (
-                                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 text-[9px] font-black uppercase">
+                                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 text-[9px] font-black uppercase whitespace-nowrap">
                                         Edited
                                       </span>
                                     )}
                                     <span
-                                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase whitespace-nowrap ${
                                         isFullyPaid
                                           ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300'
                                           : 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-300'
@@ -1282,33 +1282,37 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
                                         : 'UNPAID UDHAR'}
                                     </span>
                                   </div>
-                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5 flex items-center gap-1">
-                                    <Clock className="w-3 h-3" />
-                                    {new Date(bill.createdAt).toLocaleTimeString('en-IN', {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}
-                                    {' • '}
-                                    {bill.isOldPadBill
-                                      ? lang === 'hi'
-                                        ? 'पुराना पैड उधार बिल'
-                                        : 'Old Pad Udhar Bill'
-                                      : `${bill.items.length} ${lang === 'hi' ? 'आइटम' : 'Items'}`}
+                                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5 flex items-center flex-wrap gap-x-1 gap-y-0.5">
+                                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                                      <Clock className="w-3 h-3 shrink-0" />
+                                      {new Date(bill.createdAt).toLocaleTimeString('en-IN', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}
+                                    </span>
+                                    <span>•</span>
+                                    <span className="whitespace-nowrap">
+                                      {bill.isOldPadBill
+                                        ? lang === 'hi'
+                                          ? 'पुराना पैड उधार बिल'
+                                          : 'Old Pad Udhar Bill'
+                                        : `${bill.items.length} ${lang === 'hi' ? 'आइटम' : 'Items'}`}
+                                    </span>
                                   </p>
                                 </div>
 
-                                <div className="text-right">
-                                  <span className="text-sm font-black text-slate-900 dark:text-white block">
+                                <div className="text-right shrink-0">
+                                  <span className="text-sm font-black text-slate-900 dark:text-white block whitespace-nowrap">
                                     ₹{bill.totalAmount.toLocaleString('en-IN')}
                                   </span>
                                   {!isFullyPaid && (
-                                    <span className="text-[10px] font-extrabold text-rose-600 dark:text-rose-400 block">
+                                    <span className="text-[10px] font-extrabold text-rose-600 dark:text-rose-400 block whitespace-nowrap">
                                       {lang === 'hi' ? 'बाकी:' : 'Due:'} ₹
                                       {pendingAmt.toLocaleString('en-IN')}
                                     </span>
                                   )}
                                   {isUdhar && paidAmt > 0 && !isFullyPaid && (
-                                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block">
+                                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block whitespace-nowrap">
                                       {lang === 'hi' ? 'जमा:' : 'Paid:'} ₹
                                       {paidAmt.toLocaleString('en-IN')}
                                     </span>
@@ -1798,17 +1802,17 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 mt-2 text-[10px] font-extrabold">
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[10px] font-extrabold">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {lang === 'hi' ? 'व्यापार:' : 'Biz:'} ₹
                         {cust.totalBusiness.toLocaleString('en-IN')}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
                         {lang === 'hi' ? 'चुकता:' : 'Paid:'} {cust.paidBills.length}{' '}
                         {lang === 'hi' ? 'बिल' : 'Bills'}
                       </span>
                       {cust.unpaidBills.length > 0 && (
-                        <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">
+                        <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 whitespace-nowrap">
                           {lang === 'hi' ? 'बाकी:' : 'Unpaid:'} {cust.unpaidBills.length}{' '}
                           {lang === 'hi' ? 'बिल' : 'Bills'}
                         </span>
@@ -1820,26 +1824,26 @@ export const LedgerScreen: React.FC<LedgerScreenProps> = ({
                 <div className="text-right shrink-0">
                   {cust.totalPending > 0 ? (
                     <div className="inline-flex flex-col items-end">
-                      <span className="text-[10px] font-extrabold text-rose-600 dark:text-rose-400 uppercase flex items-center gap-0.5">
-                        <AlertCircle className="w-3 h-3" />
+                      <span className="text-[10px] font-extrabold text-rose-600 dark:text-rose-400 uppercase flex items-center gap-0.5 whitespace-nowrap">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
                         {lang === 'hi' ? 'बाकी उधार' : 'Pending'}
                       </span>
-                      <span className="text-sm font-black text-rose-600 dark:text-rose-400">
+                      <span className="text-sm font-black text-rose-600 dark:text-rose-400 whitespace-nowrap">
                         ₹{cust.totalPending.toLocaleString('en-IN')}
                       </span>
                     </div>
                   ) : (
                     <div className="inline-flex flex-col items-end">
-                      <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 uppercase flex items-center gap-0.5">
-                        <CheckCircle2 className="w-3 h-3" />
+                      <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 uppercase flex items-center gap-0.5 whitespace-nowrap">
+                        <CheckCircle2 className="w-3 h-3 shrink-0" />
                         {lang === 'hi' ? 'चुकता' : 'Settled'}
                       </span>
-                      <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">
+                      <span className="text-xs font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                         ₹0 {lang === 'hi' ? 'बाकी' : 'Due'}
                       </span>
                     </div>
                   )}
-                  <span className="block text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 mt-2">
+                  <span className="block text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 mt-2 whitespace-nowrap">
                     {lang === 'hi' ? 'प्रोफाइल खोलें →' : 'Open Profile →'}
                   </span>
                 </div>

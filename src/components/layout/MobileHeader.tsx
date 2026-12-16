@@ -52,7 +52,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           <div className="min-w-0 flex flex-col justify-center">
             <div className="flex items-center gap-1.5">
               <h1 className="text-sm font-extrabold text-slate-900 dark:text-white truncate tracking-tight group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors leading-tight">
-                {settings.shopName || 'Vyapar Box'}
+                {settings.shopName || 'ShopSync'}
               </h1>
               {/* Minimalist Live Sync Indicator Dot */}
               <span

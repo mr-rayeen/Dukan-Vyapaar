@@ -103,6 +103,10 @@ export function formatThermalReceiptText(bill: Bill, settings: ShopSettings): st
     receipt += `PAYMENT:           ${bill.paymentMethod.toUpperCase()} (PAID)\n`;
   }
 
+  if (bill.padNotes) {
+    receipt += `NOTE: ${bill.padNotes}\n`;
+  }
+
   receipt += `${doubleLine}\n`;
   receipt += `    THANK YOU VISIT AGAIN!      \n`;
   receipt += `   धन्यवाद! फिर पधारें!    \n\n\n`;
@@ -233,6 +237,10 @@ export function formatWhatsAppBillMessage(bill: Bill, settings: ShopSettings): s
     const paymentStatus =
       bill.paymentMethod === 'cash' ? '✅ Paid via CASH (नकद)' : '✅ Paid via UPI Online';
     msg += `*Payment:* ${paymentStatus}\n`;
+  }
+
+  if (bill.padNotes) {
+    msg += `*Note:* ${bill.padNotes}\n`;
   }
 
   if (settings.upiId && bill.paymentMethod === 'udhar') {

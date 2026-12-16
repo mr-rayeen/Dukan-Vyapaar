@@ -1244,7 +1244,7 @@ export function createBackupPayload(
 ): AppBackupPayload {
   if (backupType === 'bills_only') {
     return {
-      appName: 'Dukan Vyapaar',
+      appName: 'ShopSync',
       backupType: 'bills_only',
       version: '1.0',
       exportedAt: new Date().toISOString(),
@@ -1254,7 +1254,7 @@ export function createBackupPayload(
   }
 
   return {
-    appName: 'Dukan Vyapaar',
+    appName: 'ShopSync',
     backupType: 'full',
     version: '1.0',
     exportedAt: new Date().toISOString(),
@@ -1297,7 +1297,7 @@ export function parseAndValidateBackupJson(rawText: string): AppBackupPayload {
     !hasMovements
   ) {
     throw new Error(
-      'This JSON file does not contain any Dukan Vyapaar data (products, bills, purchases, or expenses).'
+      'This JSON file does not contain any ShopSync data (products, bills, purchases, or expenses).'
     );
   }
 
@@ -1307,7 +1307,7 @@ export function parseAndValidateBackupJson(rawText: string): AppBackupPayload {
       : 'full';
 
   return {
-    appName: parsed.appName || 'Dukan Vyapaar',
+    appName: parsed.appName || 'ShopSync',
     backupType: inferredType,
     version: String(parsed.version || '1.0'),
     exportedAt: parsed.exportedAt || new Date().toISOString(),

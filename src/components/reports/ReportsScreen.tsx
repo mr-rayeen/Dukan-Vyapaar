@@ -567,15 +567,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {activeReportTab === 'expenses' && (
         <div className="space-y-3">
           {/* Expense KPI Banner */}
-          <div className="bg-gradient-to-r from-rose-600 to-amber-600 rounded-2xl p-4 text-white shadow-sm flex items-center justify-between">
-            <div>
+          <div className="bg-gradient-to-r from-rose-600 to-amber-600 rounded-2xl p-4 text-white shadow-sm flex items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
               <span className="text-[10px] font-bold text-rose-100 uppercase tracking-wide">
                 {lang === 'hi' ? 'कुल दर्ज दुकान खर्च' : 'Total Recorded Expenses'}
               </span>
               <div className="text-xl font-black mt-0.5">
                 ₹{totalExpenseAmount.toLocaleString('en-IN')}
               </div>
-              <div className="text-[11px] text-rose-100 mt-0.5">
+              <div className="text-[11px] text-rose-100 mt-0.5 leading-snug">
                 {expenses.length} {lang === 'hi' ? 'खर्च प्रविष्टियाँ (चाय, भाड़ा, मजदूरी)' : 'entries logged'}
               </div>
             </div>
@@ -584,9 +584,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
               <button
                 type="button"
                 onClick={onOpenExpenseModal}
-                className="bg-white text-rose-700 hover:bg-rose-50 text-xs font-black px-3 py-2 rounded-xl shadow-xs active:scale-95 transition flex items-center gap-1.5"
+                className="bg-white text-rose-700 hover:bg-rose-50 text-xs font-black px-3 py-2 rounded-xl shadow-xs active:scale-95 transition flex items-center gap-1.5 shrink-0 whitespace-nowrap"
               >
-                <Plus className="w-4 h-4 text-rose-600" />
+                <Plus className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{lang === 'hi' ? 'नया खर्च' : 'Add Expense'}</span>
               </button>
             )}
@@ -779,8 +779,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                           <h4 className="font-bold text-xs text-slate-900 dark:text-white truncate">
                                             {exp.title}
                                           </h4>
-                                          <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                                            <span>
+                                          <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                                            <span className="whitespace-nowrap">
                                               {new Date(
                                                 exp.date || exp.createdAt
                                               ).toLocaleTimeString('en-IN', {
@@ -789,13 +789,13 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                               })}
                                             </span>
                                             <span>•</span>
-                                            <span className="uppercase text-[9px] font-bold px-1 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                                            <span className="uppercase text-[9px] font-bold px-1 rounded bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 shrink-0 whitespace-nowrap">
                                               {exp.paymentMethod}
                                             </span>
                                             {exp.notes && (
                                               <>
                                                 <span>•</span>
-                                                <span className="truncate max-w-[120px]">
+                                                <span className="truncate max-w-[140px]">
                                                   {exp.notes}
                                                 </span>
                                               </>
@@ -866,20 +866,20 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       {/* 1. DAILY SALES REPORT */}
       {activeReportTab === 'daily' && (
         <div className="space-y-3">
-          {/* Interactive Sales Breakdown by Mode (Tap any card for detailed pop-up) */}
-          <div className="grid grid-cols-4 gap-1.5">
+          {/* Interactive Sales Breakdown by Mode (2x2 on mobile so text & ₹ never squeeze or wrap) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
               type="button"
               onClick={() => setSelectedBreakdownMode('cash')}
-              className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 hover:border-emerald-500 dark:hover:border-emerald-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+              className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 hover:border-emerald-500 dark:hover:border-emerald-500 rounded-xl p-2.5 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
             >
-              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase block">
+              <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase block whitespace-nowrap">
                 CASH (नकद)
               </span>
-              <div className="text-sm font-black text-emerald-950 dark:text-white mt-0.5">
+              <div className="text-sm font-black text-emerald-950 dark:text-white mt-0.5 whitespace-nowrap">
                 ₹{cashSales.toLocaleString('en-IN')}
               </div>
-              <span className="text-[8px] font-bold text-emerald-700 dark:text-emerald-400 block mt-0.5 group-hover:underline">
+              <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-400 block mt-0.5 group-hover:underline whitespace-nowrap">
                 {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
               </span>
             </button>
@@ -887,15 +887,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <button
               type="button"
               onClick={() => setSelectedBreakdownMode('upi')}
-              className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 hover:border-blue-500 dark:hover:border-blue-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+              className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 hover:border-blue-500 dark:hover:border-blue-500 rounded-xl p-2.5 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
             >
-              <span className="text-[10px] font-bold text-blue-800 dark:text-blue-300 uppercase block">
+              <span className="text-[10px] font-bold text-blue-800 dark:text-blue-300 uppercase block whitespace-nowrap">
                 UPI (ऑनलाइन)
               </span>
-              <div className="text-sm font-black text-blue-950 dark:text-white mt-0.5">
+              <div className="text-sm font-black text-blue-950 dark:text-white mt-0.5 whitespace-nowrap">
                 ₹{upiSales.toLocaleString('en-IN')}
               </div>
-              <span className="text-[8px] font-bold text-blue-700 dark:text-blue-400 block mt-0.5 group-hover:underline">
+              <span className="text-[9px] font-bold text-blue-700 dark:text-blue-400 block mt-0.5 group-hover:underline whitespace-nowrap">
                 {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
               </span>
             </button>
@@ -903,15 +903,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <button
               type="button"
               onClick={() => setSelectedBreakdownMode('udhar')}
-              className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 hover:border-amber-500 dark:hover:border-amber-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+              className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 hover:border-amber-500 dark:hover:border-amber-500 rounded-xl p-2.5 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
             >
-              <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase block">
+              <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase block whitespace-nowrap">
                 UDHAR (बाकी)
               </span>
-              <div className="text-sm font-black text-amber-950 dark:text-white mt-0.5">
+              <div className="text-sm font-black text-amber-950 dark:text-white mt-0.5 whitespace-nowrap">
                 ₹{udharTotal.toLocaleString('en-IN')}
               </div>
-              <span className="text-[8px] font-bold text-amber-700 dark:text-amber-400 block mt-0.5 group-hover:underline">
+              <span className="text-[9px] font-bold text-amber-700 dark:text-amber-400 block mt-0.5 group-hover:underline whitespace-nowrap">
                 {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
               </span>
             </button>
@@ -919,15 +919,15 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             <button
               type="button"
               onClick={() => setSelectedBreakdownMode('jama')}
-              className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900 hover:border-teal-500 dark:hover:border-teal-500 rounded-xl p-2 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
+              className="bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900 hover:border-teal-500 dark:hover:border-teal-500 rounded-xl p-2.5 text-center transition active:scale-95 shadow-2xs cursor-pointer group"
             >
-              <span className="text-[10px] font-bold text-teal-800 dark:text-teal-300 uppercase block">
+              <span className="text-[10px] font-bold text-teal-800 dark:text-teal-300 uppercase block whitespace-nowrap">
                 JAMA (वसूली)
               </span>
-              <div className="text-sm font-black text-teal-950 dark:text-white mt-0.5">
+              <div className="text-sm font-black text-teal-950 dark:text-white mt-0.5 whitespace-nowrap">
                 ₹{udharRecoveredTotal.toLocaleString('en-IN')}
               </div>
-              <span className="text-[8px] font-bold text-teal-700 dark:text-teal-400 block mt-0.5 group-hover:underline">
+              <span className="text-[9px] font-bold text-teal-700 dark:text-teal-400 block mt-0.5 group-hover:underline whitespace-nowrap">
                 {lang === 'hi' ? 'विवरण देखें →' : 'View Details →'}
               </span>
             </button>
@@ -1014,8 +1014,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
           {/* Bills Log List */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide block">
+            <div className="flex items-center justify-between gap-2 flex-wrap px-1">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wide whitespace-nowrap">
                 {billSearchQuery
                   ? lang === 'hi'
                     ? `खोज परिणाम: ${filteredBills.length} / ${bills.length} बिल`
@@ -1024,7 +1024,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                   ? `सभी बिक्री बिल (${bills.length})`
                   : `All Sales Bills (${bills.length})`}
               </span>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[10px] text-slate-400 whitespace-nowrap">
                 {lang === 'hi' ? 'क्लिक करके बिल देखें / प्रिंट करें' : 'Click to view & print bill'}
               </span>
             </div>
@@ -1200,10 +1200,10 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                 className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-2xs space-y-2 hover:border-emerald-300 dark:hover:border-emerald-700 transition"
                               >
                                 <div
-                                  className="flex items-start justify-between cursor-pointer"
+                                  className="flex items-start justify-between gap-2.5 cursor-pointer"
                                   onClick={() => onViewBill && onViewBill(bill)}
                                 >
-                                  <div>
+                                  <div className="min-w-0 flex-1 space-y-1">
                                     <div className="flex items-center gap-1.5 flex-wrap">
                                       <button
                                         type="button"
@@ -1219,23 +1219,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                             ? `${bill.customerName} का खाता लेजर खोलें`
                                             : `Open ${bill.customerName}'s Ledger`
                                         }
-                                        className="text-xs font-extrabold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer"
+                                        className="text-xs font-extrabold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer min-w-0"
                                       >
-                                        <span>{bill.customerName}</span>
+                                        <span className="truncate">{bill.customerName}</span>
                                         <BookOpen className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 opacity-85" />
                                       </button>
                                       {(bill.isOldPadBill || bill.noStockDeduction) && (
-                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                                          {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
+                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0 whitespace-nowrap">
+                                          {lang === 'hi' ? 'पैड बिल' : 'PAD BILL'}
                                         </span>
                                       )}
                                       {bill.isEdited && (
-                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase">
+                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase shrink-0 whitespace-nowrap">
                                           Edited
                                         </span>
                                       )}
                                       <span
-                                        className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
+                                        className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase shrink-0 whitespace-nowrap ${
                                           !isUdhar
                                             ? bill.paymentMethod === 'upi'
                                               ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
@@ -1243,7 +1243,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                             : isFullyPaid
                                             ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                                             : isPartPaid
-                                            ? 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300'
+                                            ? 'bg-teal-100 text-teal-800 dark:text-teal-950 dark:text-teal-300'
                                             : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
                                         }`}
                                       >
@@ -1262,28 +1262,28 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                           : 'Udhar Due'}
                                       </span>
                                     </div>
-                                    <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-1.5 font-medium">
-                                      <span className="font-bold text-slate-600 dark:text-slate-300">
+                                    <div className="text-[10px] text-slate-400 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 font-medium">
+                                      <span className="font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                         {new Date(bill.createdAt).toLocaleTimeString('en-IN', {
                                           hour: '2-digit',
                                           minute: '2-digit',
                                         })}
                                       </span>
                                       <span>•</span>
-                                      <span>{bill.billNumber}</span>
+                                      <span className="font-mono whitespace-nowrap">{bill.billNumber}</span>
                                     </div>
                                   </div>
 
-                                  <div className="text-right">
+                                  <div className="text-right shrink-0">
                                     {isPartPaid ? (
                                       <>
-                                        <div className="text-sm font-black text-rose-600 dark:text-rose-400">
+                                        <div className="text-sm font-black text-rose-600 dark:text-rose-400 whitespace-nowrap">
                                           ₹{remaining.toLocaleString('en-IN')}{' '}
                                           <span className="text-[10px] font-bold">
                                             {lang === 'hi' ? 'बाकी' : 'Due'}
                                           </span>
                                         </div>
-                                        <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                                        <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap">
                                           {lang === 'hi'
                                             ? `बिल ₹${bill.totalAmount} (₹${paid} जमा)`
                                             : `Total ₹${bill.totalAmount} (₹${paid} paid)`}
@@ -1291,19 +1291,19 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                       </>
                                     ) : isUdhar && !isFullyPaid ? (
                                       <>
-                                        <div className="text-sm font-black text-rose-600 dark:text-rose-400">
+                                        <div className="text-sm font-black text-rose-600 dark:text-rose-400 whitespace-nowrap">
                                           ₹{bill.totalAmount.toLocaleString('en-IN')}
                                         </div>
-                                        <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                                        <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
                                           {lang === 'hi' ? 'पूरा बकाया' : 'Full Pending'}
                                         </div>
                                       </>
                                     ) : (
                                       <>
-                                        <div className="text-sm font-black text-slate-900 dark:text-white">
+                                        <div className="text-sm font-black text-slate-900 dark:text-white whitespace-nowrap">
                                           ₹{bill.totalAmount.toLocaleString('en-IN')}
                                         </div>
-                                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                        <div className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                                           {bill.items.length} items{' '}
                                           {isUdhar && isFullyPaid ? '• Cleared' : ''}
                                         </div>
@@ -1682,8 +1682,8 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                     key={bill.id}
                                     className="bg-white dark:bg-slate-900 border-2 border-amber-200 dark:border-amber-800 rounded-xl p-3.5 shadow-2xs space-y-2.5"
                                   >
-                                    <div className="flex items-start justify-between">
-                                      <div>
+                                    <div className="flex items-start justify-between gap-2.5">
+                                      <div className="min-w-0 flex-1 space-y-1">
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           <button
                                             type="button"
@@ -1698,41 +1698,42 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                                 ? `${bill.customerName} का खाता लेजर खोलें`
                                                 : `Open ${bill.customerName}'s Ledger`
                                             }
-                                            className="text-xs font-black text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer"
+                                            className="text-xs font-black text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 hover:underline flex items-center gap-1 transition text-left cursor-pointer min-w-0"
                                           >
-                                            <span>{bill.customerName}</span>
+                                            <span className="truncate">{bill.customerName}</span>
                                             <BookOpen className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0 opacity-85" />
                                           </button>
                                           {(bill.isOldPadBill || bill.noStockDeduction) && (
-                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                                              {lang === 'hi' ? 'पैड बिल (No Stock Cut)' : 'PAD BILL'}
+                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0 whitespace-nowrap">
+                                              {lang === 'hi' ? 'पैड बिल' : 'PAD BILL'}
                                             </span>
                                           )}
                                           {bill.isEdited && (
-                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase">
+                                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 uppercase shrink-0 whitespace-nowrap">
                                               Edited
                                             </span>
                                           )}
                                         </div>
                                         {bill.customerPhone && (
-                                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                                            <Phone className="w-3 h-3 text-slate-400" />
-                                            <span>{bill.customerPhone}</span>
+                                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                                            <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                                            <span className="whitespace-nowrap">{bill.customerPhone}</span>
                                           </div>
                                         )}
-                                        <span className="text-[10px] text-slate-400 block mt-0.5 font-medium">
-                                          <strong className="text-slate-600 dark:text-slate-300">
+                                        <div className="text-[10px] text-slate-400 flex items-center flex-wrap gap-x-1.5 gap-y-0.5 font-medium">
+                                          <strong className="text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                             {new Date(bill.createdAt).toLocaleTimeString('en-IN', {
                                               hour: '2-digit',
                                               minute: '2-digit',
                                             })}
-                                          </strong>{' '}
-                                          • {bill.billNumber}
-                                        </span>
+                                          </strong>
+                                          <span>•</span>
+                                          <span className="font-mono whitespace-nowrap">{bill.billNumber}</span>
+                                        </div>
                                       </div>
 
-                                      <div className="text-right">
-                                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 block uppercase">
+                                      <div className="text-right shrink-0">
+                                        <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 block uppercase whitespace-nowrap">
                                           {paid > 0
                                             ? lang === 'hi'
                                               ? 'बाकी बकाया'
@@ -1741,11 +1742,11 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                             ? 'कुल बकाया'
                                             : 'Pending'}
                                         </span>
-                                        <div className="text-base font-black text-rose-600 dark:text-rose-400">
+                                        <div className="text-base font-black text-rose-600 dark:text-rose-400 whitespace-nowrap">
                                           ₹{remaining.toLocaleString('en-IN')}
                                         </div>
                                         {paid > 0 && (
-                                          <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold block">
+                                          <span className="text-[10px] text-teal-600 dark:text-teal-400 font-bold block whitespace-nowrap">
                                             ₹{paid} {lang === 'hi' ? 'जमा' : 'paid'} (कुल ₹
                                             {bill.totalAmount})
                                           </span>
@@ -2574,7 +2575,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                             {pay.customerName}
                                           </h4>
                                           <span
-                                            className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${
+                                            className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase shrink-0 whitespace-nowrap ${
                                               pay.paymentMethod === 'cash'
                                                 ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
                                                 : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
@@ -2583,23 +2584,23 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                             {pay.paymentMethod}
                                           </span>
                                           {pay.isUdharCollection ? (
-                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-orange-500 text-white shadow-2xs">
+                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-orange-500 text-white shadow-2xs shrink-0 whitespace-nowrap">
                                               {lang === 'hi' ? 'उधार वसूली' : 'UDHAR COLLECTION'}
                                             </span>
                                           ) : (
-                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
+                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 shrink-0 whitespace-nowrap">
                                               {lang === 'hi' ? 'सीधा बिल' : 'Direct Bill'}
                                             </span>
                                           )}
                                           {pay.isPadBill && (
-                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0 whitespace-nowrap">
                                               PAD BILL
                                             </span>
                                           )}
                                         </div>
 
-                                        <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
-                                          <span className="font-extrabold text-slate-700 dark:text-slate-300">
+                                        <div className="flex items-center gap-x-1.5 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 flex-wrap">
+                                          <span className="font-extrabold text-slate-700 dark:text-slate-300 whitespace-nowrap">
                                             {new Date(pay.timestamp).toLocaleTimeString([], {
                                               hour: '2-digit',
                                               minute: '2-digit',
@@ -2607,7 +2608,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
                                           </span>
                                           <span>•</span>
                                           <span
-                                            className={`font-mono font-semibold ${
+                                            className={`font-mono font-semibold whitespace-nowrap ${
                                               pay.isUdharCollection
                                                 ? 'text-orange-700 dark:text-orange-300'
                                                 : 'text-blue-600 dark:text-blue-400'

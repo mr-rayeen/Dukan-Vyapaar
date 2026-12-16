@@ -73,8 +73,8 @@ export const ApkDownloadScreen: React.FC<ApkDownloadScreenProps> = ({
   const handleShareWhatsApp = () => {
     const msg =
       lang === 'hi'
-        ? `*DukaanVyapar Mobile App (APK)* 📲\nअपने फोन के Chrome ब्राउज़र में यह लिंक खोलें और "Install App" पर टैप करें:\n\n1. Direct Link: ${devUrl}\n2. Shared Link: ${publicShareUrl}`
-        : `*DukaanVyapar Mobile App (APK)* 📲\nOpen this link in Chrome on your Android phone and tap "Install App":\n\n1. Direct Link: ${devUrl}\n2. Shared Link: ${publicShareUrl}`;
+        ? `*ShopSync Mobile App (APK)* 📲\nअपने फोन के Chrome ब्राउज़र में यह लिंक खोलें और "Install App" पर टैप करें:\n\n1. Direct Link: ${devUrl}\n2. Shared Link: ${publicShareUrl}`
+        : `*ShopSync Mobile App (APK)* 📲\nOpen this link in Chrome on your Android phone and tap "Install App":\n\n1. Direct Link: ${devUrl}\n2. Shared Link: ${publicShareUrl}`;
     const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
     const a = document.createElement('a');
     a.href = waUrl;
@@ -90,26 +90,26 @@ export const ApkDownloadScreen: React.FC<ApkDownloadScreenProps> = ({
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#059669" />
-  <title>DukaanVyapar App Installer</title>
+  <meta name="theme-color" content="#2563eb" />
+  <title>ShopSync App Installer</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 24px; max-width: 420px; width: 100%; padding: 28px 24px; text-align: center; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-    .logo { width: 72px; height: 72px; background: linear-gradient(135deg, #10b981, #047857); border-radius: 20px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; font-size: 32px; font-weight: 900; color: white; }
+    .logo { width: 72px; height: 72px; background: linear-gradient(135deg, #2563eb, #7c3aed); border-radius: 20px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 900; color: white; }
     h1 { font-size: 22px; font-weight: 800; margin-bottom: 6px; color: #ffffff; }
     p.sub { font-size: 13px; color: #94a3b8; margin-bottom: 20px; }
     .steps { background: #0f172a; border-radius: 16px; padding: 16px; text-align: left; margin-bottom: 20px; border: 1px solid #334155; font-size: 13px; line-height: 1.6; color: #cbd5e1; }
-    .steps strong { color: #34d399; }
-    .btn { display: block; width: 100%; background: linear-gradient(135deg, #10b981, #059669); color: white; font-weight: 800; font-size: 14px; padding: 14px 18px; border-radius: 14px; text-decoration: none; margin-bottom: 10px; }
+    .steps strong { color: #60a5fa; }
+    .btn { display: block; width: 100%; background: linear-gradient(135deg, #2563eb, #7c3aed); color: white; font-weight: 800; font-size: 14px; padding: 14px 18px; border-radius: 14px; text-decoration: none; margin-bottom: 10px; }
     .btn-sec { display: block; width: 100%; background: #334155; color: #e2e8f0; font-weight: 700; font-size: 13px; padding: 12px 18px; border-radius: 14px; text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="logo">DV</div>
-    <h1>DukaanVyapar App</h1>
-    <p class="sub">Billing, Udhar & Box-Ladi Stock App</p>
+    <div class="logo">SS</div>
+    <h1>ShopSync App</h1>
+    <p class="sub">Smart Commerce. Seamless Sync.</p>
     <div class="steps">
       <p><strong>फोन में APK ऐप की तरह इनस्टॉल करने के लिए:</strong></p>
       <p>1. नीचे दिए हरे बटन पर टैप करके ऐप खोलें।</p>
@@ -126,7 +126,7 @@ export const ApkDownloadScreen: React.FC<ApkDownloadScreenProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'DukaanVyapar_App_Installer.html';
+    link.download = 'ShopSync_App_Installer.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -159,8 +159,8 @@ export const ApkDownloadScreen: React.FC<ApkDownloadScreenProps> = ({
       {/* Hero Banner */}
       <div className="bg-gradient-to-r from-emerald-600 via-emerald-700 to-teal-800 p-4 rounded-2xl text-white shadow-md">
         <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 bg-white rounded-xl shadow-md p-2 flex items-center justify-center shrink-0">
-            <img src="/icon.svg" alt="App Icon" className="w-full h-full object-contain" />
+          <div className="w-12 h-12 bg-[#000314] rounded-xl shadow-md overflow-hidden ring-1 ring-white/25 flex items-center justify-center shrink-0">
+            <img src="/assets/aistudio/IMG-20261216-WA1427_35e19dd6.jpg" alt="ShopSync Logo" className="w-full h-full object-cover" />
           </div>
           <div>
             <span className="px-2 py-0.5 bg-emerald-400/20 border border-emerald-300/30 rounded-full text-[10px] font-extrabold uppercase tracking-wider text-emerald-100">
@@ -186,8 +186,8 @@ export const ApkDownloadScreen: React.FC<ApkDownloadScreenProps> = ({
           </h4>
           <p className="text-xs text-slate-600 dark:text-slate-300">
             {lang === 'hi'
-              ? 'अब आप अपने फोन की होम स्क्रीन पर DukaanVyapar आइकन से सीधे ऐप चला सकते हैं।'
-              : "You can now open DukaanVyapar directly from your phone's Home Screen."}
+              ? 'अब आप अपने फोन की होम स्क्रीन पर ShopSync आइकन से सीधे ऐप चला सकते हैं।'
+              : "You can now open ShopSync directly from your phone's Home Screen."}
           </p>
         </div>
       ) : (

@@ -152,6 +152,12 @@ export const BillSuccessModal: React.FC<BillSuccessModalProps> = ({
                 <span className="font-semibold text-slate-700 dark:text-slate-300 text-right">{bill.customerAddress}</span>
               </div>
             )}
+            {bill.padNotes && (
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400 shrink-0">Note:</span>
+                <span className="font-semibold text-amber-700 dark:text-amber-300 text-right">{bill.padNotes}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center">
               <span className="text-slate-500 dark:text-slate-400">Payment:</span>
               <span
